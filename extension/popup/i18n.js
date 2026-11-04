@@ -6,6 +6,25 @@
 
 const STRINGS = {
   en: {
+    app_tagline: "A little order for your everyday browsing.",
+    label_sections: "Bookmark Advisor sections",
+    label_optional: "Optional",
+    label_model: "Model",
+    label_import_plan: "Already have a plan? Import it",
+    hint_import_plan: "Choose a saved plan in JSON format.",
+    hint_planning: "Choose a folder and tell AI what you have in mind.",
+    hint_scope: "Start with one folder for an easier review.",
+    hint_ai_service: "Connect your provider to start planning.",
+    hint_strategy: "Make the plan fit the way you browse. Changes save automatically.",
+    hint_diagnostics: "Choose your language or export a bookmark backup.",
+    hint_timeout_max: "Up to 300 seconds per request.",
+    empty_preview_title: "Your plan starts here",
+    empty_preview_hint: "Generate or import a plan, then review each suggestion before applying it.",
+    empty_plan_title: "No changes in this plan",
+    empty_plan_hint: "Try another folder or adjust your notes to generate a new plan.",
+    btn_setup_ai: "Set up AI service →",
+    btn_action_edit: "Edit note",
+    opt_auto_fallback: "Auto fallback",
     tab_organize: "Organize",
     tab_ai_service: "AI Service",
     tab_strategy: "Strategy",
@@ -132,6 +151,25 @@ const STRINGS = {
     execution_failed: "Failed:",
   },
   zh: {
+    app_tagline: "书签井然有序，浏览更轻松。",
+    label_sections: "书签助手功能区域",
+    label_optional: "可选",
+    label_model: "模型名称",
+    label_import_plan: "已有计划？从文件导入",
+    hint_import_plan: "选择之前保存的 JSON 计划文件。",
+    hint_planning: "选好范围，告诉 AI 你想怎么整理。",
+    hint_scope: "建议先从一个文件夹开始，方便逐条检查。",
+    hint_ai_service: "连接你使用的模型服务，即可开始生成计划。",
+    hint_strategy: "按你的习惯整理，修改后会自动保存。",
+    hint_diagnostics: "切换界面语言，或导出一份书签备份。",
+    hint_timeout_max: "每次请求最长等待 300 秒。",
+    empty_preview_title: "先生成一份整理计划",
+    empty_preview_hint: "生成或导入后，建议会显示在这里。逐条确认，再执行整理。",
+    empty_plan_title: "这份计划没有需要调整的项目",
+    empty_plan_hint: "可以换一个文件夹，或补充整理要求后重新生成。",
+    btn_setup_ai: "设置 AI 服务 →",
+    btn_action_edit: "修改建议",
+    opt_auto_fallback: "自动选择可用模式",
     tab_organize: "\u6574\u7406",
     tab_ai_service: "AI \u670d\u52a1",
     tab_strategy: "\u7b56\u7565",
@@ -276,6 +314,9 @@ const STRINGS = {
 
     function applyLanguage(lang) {
       currentLang = ["zh", "en"].includes(lang) ? lang : "zh";
+      if (documentApi.documentElement) {
+        documentApi.documentElement.lang = currentLang === "zh" ? "zh-CN" : "en";
+      }
       documentApi.querySelectorAll("[data-i18n]").forEach(function(el) {
         var key = el.getAttribute("data-i18n");
         if (key) el.textContent = t(key);
@@ -283,6 +324,10 @@ const STRINGS = {
       documentApi.querySelectorAll("[data-i18n-placeholder]").forEach(function(el) {
         var key = el.getAttribute("data-i18n-placeholder");
         if (key) el.placeholder = t(key);
+      });
+      documentApi.querySelectorAll("[data-i18n-aria-label]").forEach(function(el) {
+        var key = el.getAttribute("data-i18n-aria-label");
+        if (key) el.setAttribute("aria-label", t(key));
       });
     }
 

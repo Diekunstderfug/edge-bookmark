@@ -12,10 +12,12 @@ AI-first Microsoft Edge bookmark organizer. The normal workflow is the Edge exte
    - **Model**: `gpt-5.4-mini` by default; fast compatible models work best
    - **API key**: saved as AES-GCM ciphertext in `chrome.storage.local`
 3. Return to **Organize**, optionally pick a focus folder, then click **Generate AI Plan**.
-4. Review actions one by one. Approve good moves, revise specific rows, or leave uncertain items pending.
+4. Review actions one by one. Approve good moves, use **Edit note** to describe changes for a row, or leave uncertain items pending. Click **Revise Loaded Plan** to send your notes to AI.
 5. Click **Execute Reviewed Plan**. Execution happens in Edge via `chrome.bookmarks`, not by editing the bookmarks file.
 6. Use **Undo Last Execution** if the latest batch needs to be reversed.
 7. Click **Generate New Plan for Remaining** to continue with unreviewed items.
+
+The popup follows your system's light or dark theme. Status messages stay visible across sections, and execution controls stay at the bottom while you review. Use Left/Right arrows or Home/End to switch tabs with the keyboard. Saved JSON plans can be loaded under **Already have a plan? Import it**.
 
 The extension has no build step and no SDK dependency. It uses raw `fetch` and speaks three protocol families: OpenAI-compatible (Responses / Chat Completions / Completions), Anthropic Messages, and Gemini generateContent. In `auto` mode it tries `chat_json_object → chat_json_schema → chat_plain_json → completions_plain_json → responses_json_schema` on generic hosts, and puts the native protocol first when the base URL is on `api.anthropic.com` or `generativelanguage.googleapis.com`. Providers that reject a `response_format` or endpoint shape (HTTP 400/404/405/415/422) fall through to the next format instead of failing the run.
 

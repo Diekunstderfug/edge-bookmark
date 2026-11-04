@@ -82,6 +82,7 @@ class ExtensionPopupStateTest(unittest.TestCase):
         const storage = {json.dumps(storage_seed)};
         const sessionStorage = {{}};
         const elements = new Map();
+        let focusedElement = null;
         class Element {{
           constructor(id) {{
             this.id = id;
@@ -118,9 +119,10 @@ class ExtensionPopupStateTest(unittest.TestCase):
           }}
           addEventListener(type, callback) {{ this.listeners[type] = callback; }}
           setAttribute(name, value) {{ this.attributes[name] = String(value); }}
+          getAttribute(name) {{ return this.attributes[name]; }}
           appendChild(child) {{ this.children.push(child); return child; }}
-          click() {{ if (this.listeners.click) this.listeners.click({{ target: this }}); }}
-          focus() {{}}
+          click() {{ if (this.listeners.click) this.listeners.click({{ target: this, stopPropagation() {{}}, preventDefault() {{}} }}); }}
+          focus() {{ focusedElement = this; }}
           blur() {{ if (this.listeners.blur) this.listeners.blur(); }}
         }}
         function element(id) {{
@@ -154,6 +156,7 @@ class ExtensionPopupStateTest(unittest.TestCase):
         global.BookmarkPlanLint = {{ parsePlanText: () => ({{}}), lintPlan: () => ({{ ok: true, errors: [], warnings: [], executableActions: [], reviewActions: [], totalActions: 0 }}), formatDiagnostic: () => '', resolveActionStatus: () => 'approved' }};
         global.window = {{ addEventListener: () => {{}} }};
         global.document = {{
+          documentElement: {{ lang: '' }},
           visibilityState: 'visible',
           addEventListener: () => {{}},
           createElement: () => new Element('created'),
@@ -230,6 +233,136 @@ class ExtensionPopupStateTest(unittest.TestCase):
         require(actionConstantsPath);
         require(popupPath);
         """
+
+    def test_keyboard_tabs_wrap_and_keep_one_tab_stop(self):
+        script = self._popup_prefix(lang="en", active_job=None) + """
+        (async () => {
+          await waitFor(() => storage.bookmarkAdvisorPopupDraft, 1000);
+          const states = [];
+          const keys = ['ArrowLeft', 'Home', 'ArrowRight', 'End', 'ArrowRight'];
+          let current = element('organize-tab-btn');
+          let prevented = 0;
+          for (const key of keys) {
+            current.listeners.keydown({ key, preventDefault() { prevented++; } });
+            current = focusedElement;
+            const buttons = ['organize', 'ai-service', 'strategy', 'diagnostics']
+              .map((name) => element(name + '-tab-btn'));
+            states.push({
+              focused: current.id,
+              selected: current.attributes['aria-selected'],
+              tabStops: buttons.filter((button) => button.attributes.tabindex === '0').length,
+            });
+          }
+          await waitFor(() => storage.bookmarkAdvisorPopupDraft.activeTab === 'organize', 1000);
+          console.log(JSON.stringify({ states, prevented }));
+        })().catch((error) => { console.error(error); process.exit(1); });
+        """
+        result = cast(dict[str, object], self._node_script(script))
+        self.assertEqual(result["prevented"], 5)
+        self.assertEqual(result["states"], [
+            {"focused": name + "-tab-btn", "selected": "true", "tabStops": 1}
+            for name in ["diagnostics", "organize", "ai-service", "diagnostics", "organize"]
+        ])
+
+    def test_language_change_updates_document_language(self):
+        script = self._popup_prefix(lang="en", active_job=None) + """
+        (async () => {
+          await waitFor(() => element('pref-lang').listeners.change, 1000);
+          const initial = document.documentElement.lang;
+          element('pref-lang').value = 'zh';
+          element('pref-lang').listeners.change();
+          console.log(JSON.stringify({ initial, changed: document.documentElement.lang }));
+        })().catch((error) => { console.error(error); process.exit(1); });
+        """
+        result = self._node_script(script)
+        self.assertEqual(result, {"initial": "en", "changed": "zh-CN"})
+
+    def test_revision_note_has_explicit_control_and_survives_request_error(self):
+        script = self._popup_prefix(lang="en", active_job=None) + """
+        (async () => {
+          await waitFor(() => element('pref-lang').listeners.change, 1000);
+          const plan = { actions: [{
+            action_id: 'review-note', action_type: 'keep_for_review',
+            status: 'proposed', reason: 'Check this bookmark', confidence: 0.5,
+          }] };
+          BookmarkPlanLint.parsePlanText = JSON.parse;
+          BookmarkPlanLint.lintPlan = (plan) => ({
+            ok: true, errors: [], warnings: [], executableActions: [],
+            reviewActions: plan.actions, totalActions: plan.actions.length,
+          });
+          await element('plan-file').listeners.change({
+            target: { files: [{ text: async () => JSON.stringify(plan) }] }
+          });
+          const preview = element('preview-list').children[0];
+          const item = preview.children[0].children[1].children[0];
+          const controls = item.children.find((child) => child.className === 'action-meta')
+            .children.find((child) => child.className === 'action-controls');
+          const edit = controls.children.find((child) => child.className === 'action-edit');
+          const input = item.children.find((child) => child.className === 'action-revise-input');
+          const before = edit.attributes['aria-expanded'];
+          edit.click();
+          const after = edit.attributes['aria-expanded'];
+          const focused = focusedElement === input;
+          input.value = 'Please keep this in Work';
+          input.blur();
+          // A configuration error must leave the reviewed plan and its note visible.
+          element('model').value = '';
+          await element('generate-ai-btn').listeners.click();
+          const errorBeforeLanguageChange = element('status').textContent;
+          element('pref-lang').value = 'zh';
+          element('pref-lang').listeners.change();
+          console.log(JSON.stringify({
+            before, after, focused,
+            targetMatches: edit.attributes['aria-controls'] === input.id,
+            accessibleName: Boolean(input.attributes['aria-label']),
+            noteKept: input.value,
+            previewKept: element('preview-list').textContent.includes('Check this bookmark'),
+            statsVisible: !element('stats').hidden,
+            errorVisible: element('status').className === 'error',
+            errorKept: element('status').textContent === errorBeforeLanguageChange,
+            settingsVisible: !element('ai-service-tab').hidden,
+          }));
+        })().catch((error) => { console.error(error); process.exit(1); });
+        """
+        result = self._node_script(script)
+        self.assertEqual(result, {
+            "before": "false", "after": "true", "focused": True,
+            "targetMatches": True, "accessibleName": True,
+            "noteKept": "Please keep this in Work", "previewKept": True,
+            "statsVisible": True, "errorVisible": True, "errorKept": True, "settingsVisible": True,
+        })
+
+    def test_generation_failure_restores_execution_of_the_loaded_plan(self):
+        script = self._popup_prefix(lang="en", active_job=None) + """
+        (async () => {
+          await waitFor(() => element('pref-lang').listeners.change, 1000);
+          const action = {
+            action_id: 'create-folder', action_type: 'create_folder', status: 'approved',
+            target_path: '/Work', reason: 'Group work bookmarks', confidence: 0.9,
+          };
+          BookmarkPlanLint.parsePlanText = JSON.parse;
+          BookmarkPlanLint.lintPlan = () => ({
+            ok: true, errors: [], warnings: [], executableActions: [action],
+            reviewActions: [], totalActions: 1,
+          });
+          await element('plan-file').listeners.change({
+            target: { files: [{ text: async () => JSON.stringify({ actions: [action] }) }] }
+          });
+          element('api-key').value = 'test-key';
+          chrome.runtime.sendMessage = (_payload, callback) => callback({ error: 'Provider unavailable' });
+          await element('generate-ai-btn').listeners.click();
+          console.log(JSON.stringify({
+            status: element('status').textContent,
+            executeEnabled: !element('execute-btn').disabled,
+            reviseEnabled: !element('revise-ai-btn').disabled,
+            previewKept: element('preview-list').textContent.includes('Group work bookmarks'),
+          }));
+        })().catch((error) => { console.error(error); process.exit(1); });
+        """
+        self.assertEqual(self._node_script(script), {
+            "status": "Provider unavailable", "executeEnabled": True,
+            "reviseEnabled": True, "previewKept": True,
+        })
 
     def test_tab_change_persists_even_while_draft_write_is_in_flight(self):
         script = self._popup_prefix(lang="zh", active_job=None, delay_first_set_callback=True) + """

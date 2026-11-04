@@ -12,10 +12,12 @@ AI 驱动的 Microsoft Edge 书签整理工具。日常使用 Edge 扩展即可�
    - **Model**：默认 `gpt-5.4-mini`；速度快的兼容模型效果最好
    - **API key**：以 AES-GCM 密文形式保存在 `chrome.storage.local`
 3. 切回 **整理**，可选择一个聚焦文件夹 (focus folder)，然后点击 **Generate AI Plan**。
-4. 逐条审核操作：批准合理的移动，修改特定行，或将不确定的项目保持待定状态。
+4. 逐条审核操作：批准合理的移动，点击**修改建议**为某条操作填写要求，或将不确定的项目保持待定。点击**按要求修改计划**，将备注发送给 AI。
 5. 点击 **Execute Reviewed Plan**。执行通过 Edge 的 `chrome.bookmarks` API 完成，不会直接编辑书签文件。
 6. 如需撤销最新一批执行，点击 **Undo Last Execution**。
 7. 点击 **Generate New Plan for Remaining**，继续处理未审核的项目。
+
+弹窗随系统切换浅色或深色主题。切换页面后仍能看到任务状态，检查计划时底部始终保留执行入口。可用左右方向键或 Home/End 切换标签页；已有 JSON 计划可在**已有计划？从文件导入**中加载。
 
 扩展无构建步骤、无 SDK 依赖。通过原生 `fetch` 支持三类协议：OpenAI 兼容（Responses / Chat Completions / Completions）、Anthropic Messages 和 Gemini generateContent。`auto` 模式在普通域名上依次尝试 `chat_json_object → chat_json_schema → chat_plain_json → completions_plain_json → responses_json_schema`；base URL 位于 `api.anthropic.com` 或 `generativelanguage.googleapis.com` 时原生协议优先。Provider 拒绝某种 `response_format` 或端点形态时（HTTP 400/404/405/415/422），会自动降级到下一种格式而不是直接失败。
 

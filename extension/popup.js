@@ -40,6 +40,7 @@ const POPUP_I18N = globalThis.BookmarkAdvisor.Popup.I18n.create({
 let loadedPlan = null;
 let loadedSummary = null;
 let lastExecutionReport = null;
+let previewElementSequence = 0;
 const pendingReviseNotes = new Map();
 
 function t(key) {
@@ -111,6 +112,7 @@ const errorCountEl = document.getElementById("error-count");
 const warningCountEl = document.getElementById("warning-count");
 const rejectedCountEl = document.getElementById("rejected-count");
 const previewListEl = document.getElementById("preview-list");
+const executionBar = document.getElementById("execution-bar");
 const executeButton = document.getElementById("execute-btn");
 const exportSnapshotButton = document.getElementById("export-snapshot-btn");
 const generateAiButton = document.getElementById("generate-ai-btn");
@@ -565,10 +567,30 @@ downloadReportButton.addEventListener("click", () => {
 });
 
 function initializeTabs() {
-  organizeTabButton.addEventListener("click", () => showTab("organize", { persist: true }));
-  aiServiceTabButton.addEventListener("click", () => showTab("ai-service", { persist: true }));
-  strategyTabButton.addEventListener("click", () => showTab("strategy", { persist: true }));
-  diagnosticsTabButton.addEventListener("click", () => showTab("diagnostics", { persist: true }));
+  const tabs = [
+    ["organize", organizeTabButton],
+    ["ai-service", aiServiceTabButton],
+    ["strategy", strategyTabButton],
+    ["diagnostics", diagnosticsTabButton],
+  ];
+  tabs.forEach(([name, button], index) => {
+    button.addEventListener("click", () => showTab(name, { persist: true }));
+    button.addEventListener("keydown", (event) => {
+      let nextIndex;
+      if (event.key === "ArrowRight") nextIndex = (index + 1) % tabs.length;
+      else if (event.key === "ArrowLeft") nextIndex = (index + tabs.length - 1) % tabs.length;
+      else if (event.key === "Home") nextIndex = 0;
+      else if (event.key === "End") nextIndex = tabs.length - 1;
+      else return;
+      event.preventDefault();
+      showTab(tabs[nextIndex][0], { persist: true, focus: true });
+    });
+  });
+  document.querySelectorAll("[data-open-tab]").forEach((button) => {
+    button.addEventListener("click", () => {
+      showTab(button.getAttribute("data-open-tab"), { persist: true, focus: true });
+    });
+  });
 }
 
 async function initializeSavedSettings() {
@@ -580,6 +602,7 @@ async function initializeSavedSettings() {
     applyLlmSettings(settings);
     applyUiDraft(await loadUiDraft());
     applyPreferences(prefs);
+    updateStatus(t("status_no_plan"), "");
     await restoreEncryptedDraftApiKey();
     await refreshSavedKeyStatus();
     updateEndpointPreview();
@@ -602,6 +625,7 @@ async function initializeSavedSettings() {
     if (savedReport) {
       lastExecutionReport = savedReport;
       downloadReportButton.disabled = false;
+      executionBar.hidden = false;
     }
     const activeJobResponse = await sendRuntimeMessage({ type: POPUP_MESSAGES.GET_ACTIVE_JOB }, 5000);
     if (activeJobResponse && activeJobResponse.job) {
@@ -767,7 +791,10 @@ function showTab(name, options = {}) {
     panel.hidden = !selected;
     button.classList.toggle("active", selected);
     button.setAttribute("aria-selected", String(selected));
+    button.setAttribute("tabindex", selected ? "0" : "-1");
+    if (selected && options.focus) button.focus();
   }
+  if (typeof window.scrollTo === "function") window.scrollTo(0, 0);
   if (options.persist) {
     persistUiDraftSnapshotNow();
     requestInputCacheWrite();
@@ -836,7 +863,13 @@ function attachPreferenceHandlers() {
   prefSortOrder.addEventListener("change", () => persistPreferencesNow());
   prefPlanningStyle.addEventListener("change", () => persistPreferencesNow());
   prefLang.addEventListener("change", () => {
+    const showingSummaryStatus = loadedSummary && statusEl.textContent === summaryStatusMessage(loadedSummary);
     applyLanguage(prefLang.value);
+    if (loadedSummary && !lastExecutionReport && !isActiveJobRunning()) {
+      renderSummary(loadedSummary, { updateStatus: showingSummaryStatus });
+    } else if (!loadedPlan && !activeBackgroundJob) {
+      updateStatus(t("status_no_plan"), "");
+    }
     persistPreferencesNow();
   });
 }
@@ -877,16 +910,22 @@ async function preferencesStorageSet(value) {
   await chromeStorageSet(PREFERENCES_STORAGE_NAME, value);
 }
 
-function renderSummary(summary) {
+function summaryStatusMessage(summary) {
   if (summary.errors.length > 0) {
-    statusEl.className = "error";
-    statusEl.textContent = t("lint_failed").replace("{n}", summary.errors.length);
-  } else if (summary.warnings.length > 0) {
-    statusEl.className = "warning";
-    statusEl.textContent = t("lint_warnings").replace("{n}", summary.warnings.length);
-  } else {
-    statusEl.className = "ok";
-    statusEl.textContent = t("lint_ok");
+    return t("lint_failed").replace("{n}", summary.errors.length);
+  }
+  if (summary.warnings.length > 0) {
+    return t("lint_warnings").replace("{n}", summary.warnings.length);
+  }
+  return t("lint_ok");
+}
+
+function renderSummary(summary, options = {}) {
+  if (options.updateStatus !== false) {
+    updateStatus(
+      summaryStatusMessage(summary),
+      summary.errors.length > 0 ? "error" : summary.warnings.length > 0 ? "warning" : "ok",
+    );
   }
 
   const rejectedCount = summary.reviewActions.filter(
@@ -908,16 +947,19 @@ function renderSummary(summary) {
       ...summary.errors.map(BookmarkPlanLint.formatDiagnostic),
       ...summary.warnings.map(BookmarkPlanLint.formatDiagnostic),
     ];
+    const list = document.createElement("ul");
     for (const item of diagnostics) {
       const li = document.createElement("li");
       li.textContent = item;
-      previewListEl.appendChild(li);
+      list.appendChild(li);
     }
+    previewListEl.appendChild(list);
     return;
   }
 
   const allActions = [...summary.executableActions, ...summary.reviewActions];
   if (allActions.length === 0) {
+    renderEmptyPreview("empty_plan_title", "empty_plan_hint");
     return;
   }
 
@@ -934,10 +976,28 @@ function renderSummary(summary) {
   previewListEl.appendChild(container);
 }
 
+function renderEmptyPreview(titleKey, hintKey) {
+  previewListEl.innerHTML = "";
+  const empty = document.createElement("div");
+  empty.className = "empty-state";
+  const title = document.createElement("p");
+  title.className = "empty-title";
+  title.setAttribute("data-i18n", titleKey);
+  title.textContent = t(titleKey);
+  const hint = document.createElement("p");
+  hint.className = "hint";
+  hint.setAttribute("data-i18n", hintKey);
+  hint.textContent = t(hintKey);
+  empty.appendChild(title);
+  empty.appendChild(hint);
+  previewListEl.appendChild(empty);
+}
+
 function loadPlan(plan) {
   const summary = BookmarkPlanLint.lintPlan(plan);
   loadedPlan = plan;
   loadedSummary = summary;
+  executionBar.hidden = false;
   lastExecutionReport = null;
   downloadReportButton.disabled = true;
   continueButton.hidden = true;
@@ -996,10 +1056,9 @@ function buildCategoryElement(category) {
   const group = document.createElement("div");
   group.className = "category-group";
 
-  const header = document.createElement("div");
+  const header = document.createElement("button");
+  header.type = "button";
   header.className = "category-header";
-  header.setAttribute("role", "button");
-  header.setAttribute("tabindex", "0");
   header.setAttribute("aria-expanded", "false");
 
   const nameSpan = document.createElement("span");
@@ -1029,7 +1088,7 @@ function buildCategoryElement(category) {
 
   const details = document.createElement("div");
   details.className = "category-details";
-  details.id = `cat-details-${category.key.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
+  details.id = `cat-details-${++previewElementSequence}`;
 
   header.setAttribute("aria-controls", details.id);
 
@@ -1041,13 +1100,6 @@ function buildCategoryElement(category) {
     const expanded = details.classList.toggle("open");
     header.classList.toggle("expanded", expanded);
     header.setAttribute("aria-expanded", String(expanded));
-  });
-
-  header.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      e.preventDefault();
-      header.click();
-    }
   });
 
   if (actionCount <= 3) {
@@ -1097,6 +1149,8 @@ function buildActionItem(action, isReviewCategory = false) {
 
   if (fromPath && toPath && fromPath !== toPath) {
     const moveHint = document.createElement("span");
+    moveHint.className = "action-path";
+    moveHint.title = `${fromPath} → ${toPath}`;
     const shortFrom = lastSegment(fromPath);
     const shortTo = lastSegment(toPath);
     moveHint.textContent = `${shortFrom} \u2192 ${shortTo}`;
@@ -1105,6 +1159,8 @@ function buildActionItem(action, isReviewCategory = false) {
 
   const controls = document.createElement("div");
   controls.className = "action-controls";
+  const reviseInputId = `action-note-${++previewElementSequence}`;
+  let editBtn = null;
 
   if (shouldShowQuickAgreeAction(action, isReviewCategory)) {
     const isAgreed = actionReviewAgreed(action);
@@ -1118,6 +1174,22 @@ function buildActionItem(action, isReviewCategory = false) {
       approveAction(action);
     });
     controls.appendChild(agreeBtn);
+  }
+
+  if (!isRejected) {
+    editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "action-edit";
+    editBtn.textContent = t("btn_action_edit");
+    editBtn.setAttribute("aria-controls", reviseInputId);
+    editBtn.setAttribute("aria-expanded", "false");
+    editBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      const expanded = reviseInput.classList.toggle("open");
+      editBtn.setAttribute("aria-expanded", String(expanded));
+      if (expanded) reviseInput.focus();
+    });
+    controls.appendChild(editBtn);
   }
 
   if (!isRejected) {
@@ -1160,12 +1232,15 @@ function buildActionItem(action, isReviewCategory = false) {
   const savedNote = pendingReviseNotes.get(actionKey) || "";
 
   const reviseInput = document.createElement("input");
+  reviseInput.id = reviseInputId;
   reviseInput.type = "text";
   reviseInput.className = "action-revise-input";
   reviseInput.placeholder = t("placeholder_action_revise");
+  reviseInput.setAttribute("aria-label", t("placeholder_action_revise"));
   if (savedNote) {
     reviseInput.value = savedNote;
     reviseInput.classList.add("open", "has-note");
+    if (editBtn) editBtn.setAttribute("aria-expanded", "true");
   }
   reviseInput.addEventListener("click", (e) => e.stopPropagation());
   reviseInput.addEventListener("keydown", (e) => {
@@ -1198,6 +1273,7 @@ function buildActionItem(action, isReviewCategory = false) {
     rejectionInput.type = "text";
     rejectionInput.className = "action-rejection-input";
     rejectionInput.placeholder = t("placeholder_rejection_reason");
+    rejectionInput.setAttribute("aria-label", t("placeholder_rejection_reason"));
     rejectionInput.value = (action.details && action.details.rejection_reason) || "";
     if (rejectionInput.value) {
       rejectionInput.classList.add("has-note");
@@ -1236,14 +1312,6 @@ function buildActionItem(action, isReviewCategory = false) {
     item.appendChild(rejectionInput);
   }
 
-  item.addEventListener("click", () => {
-    if (isRejected) return;
-    const wasHidden = !reviseInput.classList.contains("open");
-    reviseInput.classList.toggle("open");
-    if (wasHidden) reviseInput.focus();
-  });
-
-  item.style.cursor = "pointer";
   item.appendChild(reviseInput);
   return item;
 }
@@ -1283,11 +1351,14 @@ function renderExecutionResult(report) {
 }
 
 function renderError(message) {
-  statusEl.className = "error";
-  statusEl.textContent = message;
-  statsEl.hidden = true;
-  previewListEl.innerHTML = "";
-  reviseAiButton.disabled = !loadedPlan;
+  updateStatus(message, "error");
+  if (!loadedPlan) {
+    statsEl.hidden = true;
+    executionBar.hidden = !lastExecutionReport;
+    renderEmptyPreview("empty_preview_title", "empty_preview_hint");
+  }
+  reviseAiButton.disabled = isActiveJobRunning() || !loadedPlan;
+  executeButton.disabled = isActiveJobRunning() || !loadedSummary || !loadedSummary.ok || loadedSummary.executableActions.length === 0;
 }
 
 function sendRuntimeMessage(payload, timeoutMs = RUNTIME_MESSAGE_TIMEOUT_MS) {

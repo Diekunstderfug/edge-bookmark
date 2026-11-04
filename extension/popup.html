@@ -1,608 +1,396 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light dark">
     <title>Bookmark Advisor</title>
     <style>
+      :root {
+        color-scheme: light dark;
+        --page: #f3f6f4;
+        --surface: #ffffff;
+        --surface-soft: #f7f9f8;
+        --text: #20372e;
+        --muted: #5d6e65;
+        --line: #dfe7e2;
+        --accent: #16704f;
+        --accent-hover: #105a3e;
+        --accent-soft: #e9f4ed;
+        --danger: #a3363d;
+        --danger-soft: #fff0f0;
+        --warning: #8a5a0b;
+        --warning-soft: #fff6e4;
+        --focus: #20865e;
+        --shadow: 0 2px 6px rgb(25 53 40 / 3%);
+      }
+      * { box-sizing: border-box; }
+      [hidden] { display: none !important; }
       body {
-        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        width: 460px;
+        max-width: 100vw;
         margin: 0;
-        padding: 16px;
-        width: 420px;
-        color: #17202a;
-        background: linear-gradient(180deg, #f7fafc 0%, #eef4f7 100%);
+        background: var(--page);
+        color: var(--text);
+        font: 13px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+        -webkit-font-smoothing: antialiased;
       }
-
-      h1 {
-        font-size: 18px;
-        margin: 0 0 8px;
-      }
-
-      code {
-        font-size: 12px;
-      }
-
-      p {
-        margin: 0 0 12px;
-        line-height: 1.4;
-      }
-
-      .panel {
-        background: #ffffff;
-        border: 1px solid #e4edf0;
-        border-radius: 12px;
-        padding: 12px;
-        margin-bottom: 12px;
-        box-shadow: 0 6px 18px rgba(18, 34, 49, 0.06);
-      }
-
-      .stats {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(64px, 1fr));
-        gap: 8px;
-        margin-top: 8px;
-      }
-
-      .stat {
-        background: #f4f8fb;
-        border-radius: 10px;
-        padding: 10px;
-      }
-
-      .stat strong {
-        display: block;
-        font-size: 18px;
-      }
-
+      button, input, select, textarea { font: inherit; }
+      button, input, select, textarea, summary { -webkit-tap-highlight-color: transparent; }
+      :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+      h1, h2, p { margin: 0; }
+      h1 { font-size: 17px; line-height: 1.3; letter-spacing: -.4px; }
+      h2 { font-size: 14px; font-weight: 650; }
       button {
-        width: 100%;
-        padding: 10px 12px;
-        border: 0;
-        border-radius: 10px;
-        background: #115e59;
-        color: white;
-        font-size: 14px;
-        font-weight: 600;
-        cursor: pointer;
-      }
-
-      .tabs {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 6px;
-        margin: 12px 0;
-      }
-
-      .tab-button {
-        background: #d9e8ea;
-        color: #17333a;
-      }
-
-      .tab-button.active {
-        background: #115e59;
-        color: #ffffff;
-      }
-
-      .tab-panel[hidden] {
-        display: none;
-      }
-
-      label {
-        display: block;
-        font-size: 12px;
-        font-weight: 700;
-        margin: 10px 0 4px;
-      }
-
-      input[type="password"],
-      input[type="text"],
-      input[type="number"],
-      select,
-      textarea {
-        box-sizing: border-box;
-        width: 100%;
-        border: 1px solid #cbd8df;
-        border-radius: 10px;
-        color: #17202a;
-        font-size: 13px;
-        padding: 9px 10px;
-        font-family: inherit;
-      }
-
-      textarea {
-        resize: vertical;
-      }
-
-      .row {
-        display: grid;
-        grid-template-columns: 1fr 96px;
-        gap: 8px;
-      }
-
-      .wide-row {
-        display: grid;
-        grid-template-columns: 1fr 1fr;
-        gap: 8px;
-      }
-
-      .button-row {
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: 8px;
-        margin-top: 10px;
-      }
-
-      button.secondary {
-        background: #2f4f5f;
-      }
-
-      button.revise {
-        background: #1e3a5f;
-      }
-
-      button.danger {
-        background: #7f1d1d;
-      }
-
-      button[disabled] {
-        background: #9fb6b8;
-        cursor: not-allowed;
-      }
-
-      #cancel-job-btn {
-        width: auto;
-        font-size: 11px;
-        padding: 3px 10px;
-        margin-left: auto;
-        white-space: nowrap;
-      }
-
-      ul {
-        padding-left: 18px;
-        margin: 8px 0 0;
-        max-height: 300px;
-        overflow: auto;
-      }
-
-      li {
-        margin-bottom: 6px;
-        line-height: 1.35;
-      }
-
-      .category-group {
-        margin-bottom: 6px;
-        border: 1px solid #e4edf0;
-        border-radius: 10px;
-        overflow: hidden;
-      }
-
-      .category-header {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        padding: 8px 12px;
-        background: #e8f0f2;
-        cursor: pointer;
-        font-size: 13px;
-        font-weight: 600;
-        color: #17333a;
-        user-select: none;
-        border: none;
-        width: auto;
-        border-radius: 0;
-      }
-
-      .category-header:hover {
-        background: #d4e6e9;
-      }
-
-      .category-header .category-name {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-      }
-
-      .category-header .category-path {
-        font-size: 11px;
-        color: #52616d;
-        font-weight: 400;
-      }
-
-      .category-header .count-badge {
-        background: #115e59;
-        color: white;
-        font-size: 11px;
-        font-weight: 700;
-        padding: 2px 8px;
-        border-radius: 8px;
-        min-width: 20px;
-        text-align: center;
-      }
-
-      .category-header .chevron {
-        font-size: 10px;
-        transition: transform 0.15s ease;
-        color: #52616d;
-      }
-
-      .category-header.expanded .chevron {
-        transform: rotate(90deg);
-      }
-
-      .category-details {
-        display: none;
-        padding: 6px 10px;
-        background: #f7fafc;
-      }
-
-      .category-details.open {
-        display: block;
-      }
-
-      .action-item {
-        position: relative;
-        padding: 6px 0;
-        border-bottom: 1px solid #edf3f5;
-      }
-
-      .action-item:last-child {
-        border-bottom: none;
-      }
-
-      .action-item .action-title {
-        font-weight: 600;
-        font-size: 12px;
-        color: #17202a;
-        margin-bottom: 2px;
-        word-break: break-word;
-      }
-
-      .action-item .action-meta {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        font-size: 11px;
-        color: #52616d;
-        margin-bottom: 2px;
-        flex-wrap: wrap;
-      }
-
-      .action-item .action-type-label {
-        background: #d4e6e9;
-        color: #17333a;
-        padding: 1px 6px;
-        border-radius: 4px;
-        font-weight: 600;
-        font-size: 10px;
-      }
-
-      .action-item .action-type-label.review {
-        background: #fef3c7;
-        color: #92400e;
-      }
-
-      .action-item .action-reason {
-        font-size: 11px;
-        color: #52616d;
-        font-style: italic;
-        word-break: break-word;
-      }
-
-      .action-item .action-actions {
-        display: flex;
-        gap: 6px;
-        margin-top: 3px;
-      }
-
-      .action-item .action-approve {
-        font-size: 10px;
-        background: #166534;
-        color: #fff;
-        border: none;
-        border-radius: 3px;
-        padding: 1px 6px;
-        cursor: pointer;
-      }
-
-      .action-item .action-controls {
         display: inline-flex;
         align-items: center;
-        gap: 4px;
-        margin-left: auto;
-      }
-
-      .action-item .action-agree,
-      .action-item .action-reject,
-      .action-item .action-unreject {
-        font-size: 10px;
-        border: none;
-        border-radius: 3px;
-        padding: 2px 8px;
-        cursor: pointer;
-        width: auto;
+        justify-content: center;
+        gap: 6px;
+        width: 100%;
+        min-height: 40px;
+        padding: 9px 12px;
+        border: 1px solid transparent;
+        border-radius: 10px;
+        background: var(--accent);
+        color: #fff;
         font-weight: 600;
         line-height: 1.4;
+        cursor: pointer;
+        transition: background .15s, border-color .15s, box-shadow .15s;
       }
-
-      .action-item .action-agree {
-        background: #166534;
-        color: #fff;
+      button:hover:not(:disabled) { background: var(--accent-hover); box-shadow: var(--shadow); }
+      button:active:not(:disabled) { transform: translateY(1px); }
+      button:disabled { background: var(--line); color: var(--muted); cursor: not-allowed; box-shadow: none; }
+      button.secondary, button.revise {
+        background: var(--surface);
+        border-color: var(--line);
+        color: var(--text);
       }
-
-      .action-item .action-agree:hover:not(:disabled) {
-        background: #15803d;
+      button.secondary:hover:not(:disabled), button.revise:hover:not(:disabled) {
+        background: var(--accent-soft);
+        border-color: var(--accent);
       }
-
-      .action-item .action-agree:disabled {
-        background: #86efac;
-        color: #166534;
-        cursor: default;
+      button.danger { color: var(--danger); background: var(--danger-soft); border-color: transparent; }
+      button.danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger); }
+      button.secondary:disabled, button.revise:disabled, button.danger:disabled {
+        background: var(--surface-soft);
+        border-color: var(--line);
+        color: var(--muted);
+        opacity: .65;
       }
-
-      .action-item .action-reject {
-        background: #991b1b;
-        color: #fff;
+      .app-header {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+        padding: 18px 16px 12px;
+        background: var(--surface);
+        border-bottom: 1px solid var(--line);
       }
-
-      .action-item .action-reject:hover {
-        background: #b91c1c;
+      .brand { display: flex; align-items: center; gap: 11px; }
+      .brand-mark {
+        display: grid;
+        place-items: center;
+        flex-shrink: 0;
+        width: 42px;
+        height: 42px;
+        border: 1px solid var(--line);
+        border-radius: 13px;
+        color: var(--accent);
+        background: var(--accent-soft);
       }
-
-      .action-item .action-unreject {
-        background: #4b5563;
-        color: #fff;
-      }
-
-      .action-item .action-unreject:hover {
-        background: #6b7280;
-      }
-
-      .action-item .action-revise-input,
-      .action-item .action-rejection-input {
-        display: none;
+      .brand-copy { flex: 1; min-width: 0; }
+      .brand-copy p { margin-top: 3px; font-size: 11px; color: var(--muted); }
+      .brand-tag { padding: 3px 8px; color: var(--accent); background: var(--accent-soft); border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: .6px; }
+      .tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 16px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
+      .tab-button { min-height: 34px; padding: 7px 4px; border-radius: 8px; background: transparent; color: var(--muted); font-size: 12px; white-space: nowrap; }
+      .tab-button:hover:not(:disabled) { color: var(--text); background: var(--surface); box-shadow: none; }
+      .tab-button.active, .tab-button.active:hover { color: var(--accent); background: var(--surface); box-shadow: 0 1px 4px rgb(20 50 30 / 9%); border-color: var(--line); }
+      main { padding: 14px 16px 0; }
+      .panel { margin-bottom: 14px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+      .section-heading { display: flex; align-items: center; gap: 9px; margin-bottom: 4px; }
+      .step { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; color: var(--accent); background: var(--accent-soft); font-size: 11px; font-weight: 700; }
+      .section-description { margin: 6px 0 14px; color: var(--muted); font-size: 12px; }
+      label { display: block; margin: 12px 0 5px; font-size: 12px; font-weight: 600; }
+      .field-label { display: flex; justify-content: space-between; align-items: baseline; }
+      .optional { color: var(--muted); font-size: 11px; font-weight: 400; }
+      input[type="password"], input[type="text"], input[type="number"], select, textarea {
         width: 100%;
-        box-sizing: border-box;
-        font-size: 11px;
-        padding: 3px 6px;
-        margin-top: 4px;
-        border: 1px solid #cbd5e1;
-        border-radius: 4px;
-        font-family: inherit;
+        min-width: 0;
+        min-height: 40px;
+        padding: 9px 11px;
+        border: 1px solid var(--line);
+        border-radius: 9px;
+        background: var(--surface);
+        color: var(--text);
+        transition: border-color .15s, box-shadow .15s;
       }
-
-      .action-item .action-rejection-input {
-        display: block;
-        border-style: dashed;
-        border-color: #d1d5db;
-        background: #fafafa;
+      input:hover, select:hover, textarea:hover { border-color: var(--muted); }
+      input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+      input::placeholder, textarea::placeholder { color: var(--muted); opacity: .85; }
+      textarea { display: block; min-height: 78px; resize: vertical; line-height: 1.6; }
+      #generate-ai-btn { margin-top: 14px; }
+      .hint { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+      input + .hint, select + .hint { margin-top: 6px; }
+      .wide-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .button-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
+      details { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
+      summary { width: fit-content; cursor: pointer; color: var(--muted); font-size: 12px; }
+      summary:hover { color: var(--accent); }
+      details[open] > summary { margin-bottom: 10px; color: var(--text); }
+      input[type="file"] { width: 100%; min-width: 0; color: var(--muted); font-size: 11px; }
+      input[type="file"]::file-selector-button { margin-right: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-soft); color: var(--text); cursor: pointer; }
+      .feedback { display: flex; align-items: center; gap: 9px; margin: 12px 16px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 12px; color: var(--muted); }
+      .feedback:has(.ok) { background: var(--accent-soft); border-color: transparent; }
+      .feedback:has(.error) { background: var(--danger-soft); border-color: transparent; }
+      .feedback:has(.warning) { background: var(--warning-soft); border-color: transparent; }
+      #status { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+      #cancel-job-btn { flex-shrink: 0; width: auto; min-height: 30px; padding: 5px 8px; font-size: 11px; }
+      .stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin: 12px 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+      .stat { min-width: 0; text-align: center; }
+      .stat strong { display: block; font-size: 21px; font-weight: 650; line-height: 1.45; font-variant-numeric: tabular-nums; }
+      .stat span { color: var(--muted); font-size: 10px; }
+      .stat.executable strong { color: var(--accent); }
+      .stat.review strong { color: var(--warning); }
+      .stat.errors strong { color: var(--danger); }
+      .empty-state { display: flex; flex-direction: column; align-items: center; padding: 22px 12px 10px; text-align: center; }
+      .empty-icon { display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 12px; border-radius: 14px; color: var(--accent); background: var(--accent-soft); }
+      .empty-title { font-size: 13px; font-weight: 600; }
+      .empty-state .hint { max-width: 270px; margin-top: 6px; }
+      button.text-button { width: auto; min-height: 32px; margin-top: 12px; padding: 5px 8px; color: var(--accent); background: transparent; font-size: 12px; }
+      button.text-button:hover:not(:disabled) { background: var(--accent-soft); box-shadow: none; }
+      .category-group { margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+      .category-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 10px; border-radius: 0; background: var(--surface-soft); color: var(--text); text-align: left; font-size: 12px; }
+      .category-header:hover:not(:disabled) { background: var(--accent-soft); }
+      .category-header:focus-visible { outline-offset: -3px; }
+      .category-name { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+      .category-path { width: 100%; padding-left: 14px; color: var(--muted); font-size: 10px; font-weight: 400; overflow-wrap: anywhere; }
+      .count-badge { flex-shrink: 0; min-width: 25px; padding: 2px 7px; border-radius: 6px; color: var(--accent); background: var(--accent-soft); font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; }
+      .chevron { color: var(--muted); font-size: 8px; transition: transform .15s; }
+      .category-header.expanded .chevron { transform: rotate(90deg); }
+      .category-details { display: none; padding: 0 11px; }
+      .category-details.open { display: block; }
+      .action-item { padding: 12px 0; border-bottom: 1px solid var(--line); }
+      .action-item:last-child { border-bottom: 0; }
+      .action-title { margin-bottom: 6px; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
+      .action-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 11px; }
+      .action-type-label { padding: 2px 6px; border-radius: 5px; color: var(--accent); background: var(--accent-soft); font-size: 10px; font-weight: 600; }
+      .action-type-label.review { color: var(--warning); background: var(--warning-soft); }
+      .action-controls { display: flex; flex-wrap: wrap; gap: 5px; margin-left: auto; }
+      .action-controls button { width: auto; min-height: 30px; padding: 5px 8px; border-radius: 6px; font-size: 11px; }
+      .action-agree { background: var(--accent); }
+      .action-agree:disabled { color: var(--accent); background: var(--accent-soft); }
+      .action-controls .action-reject { color: var(--danger); background: var(--danger-soft); }
+      .action-controls .action-reject:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-soft); }
+      .action-controls .action-unreject, .action-controls .action-edit { color: var(--muted); background: var(--surface-soft); border-color: var(--line); }
+      .action-controls .action-unreject:hover:not(:disabled), .action-controls .action-edit:hover:not(:disabled) { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+      .action-reason { margin-top: 6px; color: var(--muted); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
+      .action-item .action-revise-input, .action-item .action-rejection-input { display: none; min-height: 36px; margin-top: 8px; font-size: 12px; }
+      .action-item .action-revise-input.open, .action-item .action-rejection-input { display: block; }
+      .action-item .action-revise-input.has-note { border-color: var(--accent); background: var(--accent-soft); }
+      .action-item .action-rejection-input.has-note { border-color: var(--danger); background: var(--danger-soft); }
+      .confidence-dot { width: 7px; height: 7px; border-radius: 50%; }
+      .confidence-dot.high { background: var(--accent); }
+      .confidence-dot.medium { background: var(--warning); }
+      .confidence-dot.low { background: var(--danger); }
+      .action-item.rejected .action-title { color: var(--muted); text-decoration: line-through; }
+      .action-path { max-width: 100%; overflow-wrap: anywhere; }
+      .execution-bar { position: sticky; bottom: 0; z-index: 4; margin: 0 -16px; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--surface); }
+      .execution-bar .button-row { margin-top: 0; }
+      .execution-bar .utility-row { margin-top: 8px; }
+      .utility-row button { min-height: 32px; padding: 6px; font-size: 11px; }
+      #continue-btn { margin-top: 8px; }
+      #key-storage-status { margin-top: 12px; }
+      #export-snapshot-btn { margin: 14px 0; }
+      ul { margin: 8px 0 0; padding-left: 18px; max-height: 300px; overflow: auto; overflow-wrap: anywhere; }
+      li { margin-bottom: 6px; }
+      .error { color: var(--danger); }
+      .ok { color: var(--accent); }
+      .warning { color: var(--warning); }
+      .spinner { flex-shrink: 0; width: 15px; height: 15px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @media (max-width: 380px) {
+        .app-header { padding: 14px 12px 10px; }
+        main { padding-right: 12px; padding-left: 12px; }
+        .feedback { margin-right: 12px; margin-left: 12px; }
+        .panel { padding: 12px; }
+        .execution-bar { margin-right: -12px; margin-left: -12px; padding-right: 12px; padding-left: 12px; }
+        .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 8px; }
+        .action-controls { width: 100%; margin-left: 0; margin-top: 3px; }
+        .brand-tag { display: none; }
       }
-
-      .action-item .action-rejection-input::placeholder {
-        color: #9ca3af;
-        font-style: italic;
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --page: #151d19;
+          --surface: #1c2821;
+          --surface-soft: #233129;
+          --text: #e2ece5;
+          --muted: #a5b7aa;
+          --line: #36473c;
+          --accent: #8bd6af;
+          --accent-hover: #6fc698;
+          --accent-soft: #253e30;
+          --danger: #ffb2b5;
+          --danger-soft: #422a2e;
+          --warning: #ebc282;
+          --warning-soft: #3e3524;
+          --focus: #8bd6af;
+          --shadow: none;
+        }
+        button { color: #14291d; }
       }
-
-      .action-item .action-revise-input.open {
-        display: block;
-      }
-
-      .action-item .action-revise-input.has-note {
-        border-color: #1e3a5f;
-        background: #f0f4ff;
-      }
-
-      .action-item .action-rejection-input.has-note {
-        border-color: #991b1b;
-        border-style: solid;
-        background: #fef2f2;
-      }
-
-      .action-item .confidence-dot {
-        display: inline-block;
-        width: 8px;
-        height: 8px;
-        border-radius: 50%;
-        vertical-align: middle;
-      }
-
-      .action-item .confidence-dot.high { background: #166534; }
-      .action-item .confidence-dot.medium { background: #92400e; }
-      .action-item .confidence-dot.low { background: #9f1239; }
-
-      .action-item.rejected {
-        opacity: 0.6;
-        background: #f4f6f8;
-      }
-
-      .action-item.rejected .action-title {
-        text-decoration: line-through;
-        color: #7a8a99;
-      }
-
-      .error {
-        color: #9f1239;
-      }
-
-      .ok {
-        color: #166534;
-      }
-
-      .warning {
-        color: #92400e;
-      }
-
-      .hint {
-        color: #52616d;
-        font-size: 12px;
-      }
-
-      .spinner {
-        display: inline-block;
-        width: 14px;
-        height: 14px;
-        border: 2px solid rgba(255,255,255,0.3);
-        border-top-color: #115e59;
-        border-radius: 50%;
-        animation: spin 0.6s linear infinite;
-        vertical-align: middle;
-        margin-right: 6px;
-      }
-
-      .spinner[hidden] {
-        display: none;
-      }
-
-      @keyframes spin {
-        to { transform: rotate(360deg); }
+      @media (prefers-reduced-motion: reduce) {
+        *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
       }
     </style>
   </head>
   <body>
-    <h1>Bookmark Advisor</h1>
+    <header class="app-header">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4Z"/><path d="m9 9 2 2 4-4"/></svg>
+        </div>
+        <div class="brand-copy"><h1>Bookmark Advisor</h1><p data-i18n="app_tagline">A little order for your everyday browsing.</p></div>
+        <span class="brand-tag" aria-hidden="true">AI</span>
+      </div>
+      <nav class="tabs" role="tablist" aria-label="Bookmark Advisor sections" data-i18n-aria-label="label_sections">
+        <button id="organize-tab-btn" class="tab-button active" type="button" role="tab" aria-selected="true" aria-controls="organize-tab" tabindex="0" data-i18n="tab_organize">Organize</button>
+        <button id="ai-service-tab-btn" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="ai-service-tab" tabindex="-1" data-i18n="tab_ai_service">AI Service</button>
+        <button id="strategy-tab-btn" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="strategy-tab" tabindex="-1" data-i18n="tab_strategy">Strategy</button>
+        <button id="diagnostics-tab-btn" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="diagnostics-tab" tabindex="-1" data-i18n="tab_diagnostics">Diagnostics</button>
+      </nav>
+    </header>
 
-    <div class="tabs" role="tablist" aria-label="Bookmark Advisor sections">
-      <button id="organize-tab-btn" class="tab-button active" type="button" role="tab" aria-selected="true" aria-controls="organize-tab" data-i18n="tab_organize">Organize</button>
-      <button id="ai-service-tab-btn" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="ai-service-tab" data-i18n="tab_ai_service">AI Service</button>
-      <button id="strategy-tab-btn" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="strategy-tab" data-i18n="tab_strategy">Strategy</button>
-      <button id="diagnostics-tab-btn" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="diagnostics-tab" data-i18n="tab_diagnostics">Diagnostics</button>
+    <div class="feedback">
+      <span id="spinner" class="spinner" aria-hidden="true" hidden></span>
+      <span id="status" role="status" aria-live="polite" aria-atomic="true">No plan loaded yet.</span>
+      <button id="cancel-job-btn" class="danger" type="button" hidden data-i18n="btn_cancel_job">Force Stop</button>
     </div>
 
-    <section id="organize-tab" class="tab-panel" role="tabpanel" aria-labelledby="organize-tab-btn">
-      <div class="panel">
-        <strong data-i18n="label_ai_planning">Generate organization plan</strong>
-        <label for="focus-path" data-i18n="label_focus_folder">Focus folder</label>
-        <select id="focus-path">
-          <option value="" data-i18n="opt_all_bookmarks">All bookmarks</option>
-        </select>
-        <label for="user-instruction" data-i18n="label_user_instruction">Organization notes</label>
-        <textarea id="user-instruction" rows="2" data-i18n-placeholder="placeholder_instruction" placeholder="Describe how you want the AI to organize your bookmarks (optional)"></textarea>
-        <button id="generate-ai-btn" type="button" data-i18n="btn_generate">Generate AI Plan</button>
-      </div>
-
-      <div class="panel">
-        <input id="plan-file" type="file" accept=".json,application/json">
-      </div>
-
-      <div class="panel">
-        <div style="display:flex;align-items:center;gap:8px;"><span id="spinner" class="spinner" hidden></span><span id="status">No plan loaded yet.</span><button id="cancel-job-btn" class="danger" type="button" hidden data-i18n="btn_cancel_job">Force Stop</button></div>
-        <div class="stats" id="stats" hidden>
-          <div class="stat"><strong id="total-count">0</strong><span data-i18n="stat_total">Total</span></div>
-          <div class="stat"><strong id="executable-count">0</strong><span data-i18n="stat_executable">Executable</span></div>
-          <div class="stat"><strong id="review-count">0</strong><span data-i18n="stat_review">Review</span></div>
-          <div class="stat"><strong id="error-count">0</strong><span data-i18n="stat_errors">Errors</span></div>
-          <div class="stat"><strong id="warning-count">0</strong><span data-i18n="stat_warnings">Warnings</span></div>
-          <div class="stat"><strong id="rejected-count">0</strong><span data-i18n="stat_rejected">Rejected</span></div>
+    <main>
+      <section id="organize-tab" class="tab-panel" role="tabpanel" aria-labelledby="organize-tab-btn">
+        <div class="panel">
+          <div class="section-heading"><span class="step" aria-hidden="true">01</span><h2 data-i18n="label_ai_planning">Generate organization plan</h2></div>
+          <p class="section-description" data-i18n="hint_planning">Choose a folder and tell AI what you have in mind.</p>
+          <label for="focus-path" data-i18n="label_focus_folder">Scope</label>
+          <select id="focus-path" aria-describedby="scope-hint"><option value="" data-i18n="opt_all_bookmarks">All bookmarks</option></select>
+          <p id="scope-hint" class="hint" data-i18n="hint_scope">Start with one folder for an easier review.</p>
+          <div class="field-label"><label for="user-instruction" data-i18n="label_user_instruction">Organization notes</label><span class="optional" data-i18n="label_optional">Optional</span></div>
+          <textarea id="user-instruction" rows="2" data-i18n-placeholder="placeholder_instruction" placeholder="Describe how you want your bookmarks organized"></textarea>
+          <button id="generate-ai-btn" type="button" data-i18n="btn_generate">Generate AI Plan</button>
+          <details class="import-plan">
+            <summary data-i18n="label_import_plan">Already have a plan? Import it</summary>
+            <label for="plan-file" class="hint" data-i18n="hint_import_plan">Choose a saved plan in JSON format.</label>
+            <input id="plan-file" type="file" accept=".json,application/json">
+          </details>
         </div>
-      </div>
 
-      <div class="panel">
-        <strong data-i18n="label_action_preview">Action preview</strong>
-        <div id="preview-list"></div>
-      </div>
-
-      <div class="button-row">
-        <button id="revise-ai-btn" class="revise" type="button" disabled data-i18n="btn_revise">Revise Loaded Plan</button>
-        <button id="execute-btn" disabled data-i18n="btn_execute">Execute Reviewed Plan</button>
-      </div>
-      <div style="height: 8px;"></div>
-      <button id="undo-btn" class="danger" type="button" disabled data-i18n="btn_undo">Undo Last Execution</button>
-      <div style="height: 8px;"></div>
-      <button id="continue-btn" type="button" hidden data-i18n="btn_continue">Generate New Plan for Remaining</button>
-      <div style="height: 8px;"></div>
-      <button id="download-report-btn" disabled data-i18n="btn_download_report">Download Execution Report</button>
-    </section>
-
-    <section id="ai-service-tab" class="tab-panel" role="tabpanel" aria-labelledby="ai-service-tab-btn" hidden>
-      <div class="panel">
-        <strong data-i18n="label_ai_service">AI service connection</strong>
-        <label for="api-base-url" data-i18n="label_api_url">API base URL</label>
-        <input id="api-base-url" type="text" value="https://api.openai.com/v1" spellcheck="false">
-        <p class="hint" id="endpoint-preview">Requests will use the configured provider base URL.</p>
-
-        <label for="api-key" data-i18n="label_api_key">API key</label>
-        <input id="api-key" type="password" autocomplete="off" placeholder="sk-..., sk-or-..., provider key">
-
-        <label for="model">Model</label>
-        <input id="model" type="text" value="gpt-5.4-mini" spellcheck="false">
-        <p class="hint" data-i18n="hint_model_speed">Use fast models (gpt-5.4-mini, deepseek-v4-flash, gemini-2.5-flash). Reasoning/thinking models (deepseek-v4-pro, o3) are much slower.</p>
-
-        <details>
-          <summary data-i18n="label_advanced_connection">Advanced connection settings</summary>
-          <label for="api-style" data-i18n="label_endpoint_mode">Endpoint mode</label>
-          <select id="api-style">
-            <option value="auto">Auto fallback</option>
-            <option value="responses">Responses API</option>
-            <option value="chat_completions">Chat Completions</option>
-            <option value="completions">Completions</option>
-            <option value="anthropic">Anthropic Messages</option>
-            <option value="gemini">Gemini</option>
-          </select>
-
-          <div class="wide-row">
-            <div>
-              <label for="request-timeout" data-i18n="label_request_timeout">Request timeout (seconds)</label>
-              <input id="request-timeout" type="number" min="10" max="300" value="120">
-            </div>
-            <div>
-              <label for="max-retries" data-i18n="label_max_retries">Max retries</label>
-              <input id="max-retries" type="number" min="0" max="3" value="1">
+        <div class="panel preview-panel">
+          <div class="section-heading"><span class="step" aria-hidden="true">02</span><h2 data-i18n="label_action_preview">Action preview</h2></div>
+          <div class="stats" id="stats" hidden>
+            <div class="stat"><strong id="total-count">0</strong><span data-i18n="stat_total">Total</span></div>
+            <div class="stat executable"><strong id="executable-count">0</strong><span data-i18n="stat_executable">Executable</span></div>
+            <div class="stat review"><strong id="review-count">0</strong><span data-i18n="stat_review">Review</span></div>
+            <div class="stat errors"><strong id="error-count">0</strong><span data-i18n="stat_errors">Errors</span></div>
+            <div class="stat"><strong id="warning-count">0</strong><span data-i18n="stat_warnings">Warnings</span></div>
+            <div class="stat"><strong id="rejected-count">0</strong><span data-i18n="stat_rejected">Rejected</span></div>
+          </div>
+          <div id="preview-list">
+            <div class="empty-state">
+              <div class="empty-icon" aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h5M8 16h3"/></svg></div>
+              <p class="empty-title" data-i18n="empty_preview_title">Your plan starts here</p>
+              <p class="hint" data-i18n="empty_preview_hint">Generate or import a plan, then review each suggestion before applying it.</p>
+              <button class="text-button" type="button" data-open-tab="ai-service" data-i18n="btn_setup_ai">Set up AI service →</button>
             </div>
           </div>
-          <p class="hint" data-i18n="hint_timeout_max">Max 300s - MV3 service worker lifecycle limit</p>
-        </details>
-
-        <div class="button-row">
-          <button id="save-credentials-btn" class="secondary" type="button" data-i18n="btn_save">Save Credentials</button>
-          <button id="forget-key-btn" class="danger" type="button" data-i18n="btn_forget">Forget Key</button>
         </div>
-        <p class="hint" id="key-storage-status">No saved key checked yet.</p>
-      </div>
-    </section>
 
-    <section id="strategy-tab" class="tab-panel" role="tabpanel" aria-labelledby="strategy-tab-btn" hidden>
-      <div class="panel">
-        <strong data-i18n="label_strategy">Organization strategy</strong>
+        <footer id="execution-bar" class="execution-bar" hidden>
+          <div class="button-row">
+            <button id="revise-ai-btn" class="revise" type="button" disabled data-i18n="btn_revise">Revise Loaded Plan</button>
+            <button id="execute-btn" type="button" disabled data-i18n="btn_execute">Execute Reviewed Plan</button>
+          </div>
+          <div class="button-row utility-row">
+            <button id="undo-btn" class="secondary" type="button" disabled data-i18n="btn_undo">Undo Last Execution</button>
+            <button id="download-report-btn" class="secondary" type="button" disabled data-i18n="btn_download_report">Download Execution Report</button>
+          </div>
+          <button id="continue-btn" type="button" hidden data-i18n="btn_continue">Generate New Plan for Remaining</button>
+        </footer>
+      </section>
 
-        <label for="pref-planning-style" data-i18n="label_planning_style">Planning style</label>
-        <select id="pref-planning-style">
-          <option value="balanced" data-i18n="opt_style_balanced">Balanced — reasonable moves, uncertain items stay for review</option>
-          <option value="conservative" data-i18n="opt_style_conservative">Conservative — only move very certain items</option>
-          <option value="aggressive" data-i18n="opt_style_aggressive">Aggressive — categorize as much as possible and allow new folders</option>
-        </select>
+      <section id="ai-service-tab" class="tab-panel" role="tabpanel" aria-labelledby="ai-service-tab-btn" hidden>
+        <div class="panel">
+          <h2 data-i18n="label_ai_service">AI service connection</h2>
+          <p class="section-description" data-i18n="hint_ai_service">Connect your provider to start planning.</p>
+          <label for="api-base-url" data-i18n="label_api_url">API base URL</label>
+          <input id="api-base-url" type="text" value="https://api.openai.com/v1" spellcheck="false" autocapitalize="off" aria-describedby="endpoint-preview">
+          <p class="hint" id="endpoint-preview">Requests will use the configured provider base URL.</p>
+          <label for="api-key" data-i18n="label_api_key">API key</label>
+          <input id="api-key" type="password" autocomplete="off" placeholder="sk-..., sk-or-..., provider key">
+          <label for="model" data-i18n="label_model">Model</label>
+          <input id="model" type="text" value="gpt-5.4-mini" spellcheck="false" autocapitalize="off" aria-describedby="model-hint">
+          <p id="model-hint" class="hint" data-i18n="hint_model_speed">Use a fast model for quicker plans.</p>
+          <details>
+            <summary data-i18n="label_advanced_connection">Advanced connection settings</summary>
+            <label for="api-style" data-i18n="label_endpoint_mode">Endpoint mode</label>
+            <select id="api-style">
+              <option value="auto" data-i18n="opt_auto_fallback">Auto fallback</option>
+              <option value="responses">Responses API</option>
+              <option value="chat_completions">Chat Completions</option>
+              <option value="completions">Completions</option>
+              <option value="anthropic">Anthropic Messages</option>
+              <option value="gemini">Gemini</option>
+            </select>
+            <div class="wide-row">
+              <div><label for="request-timeout" data-i18n="label_request_timeout">Request timeout (seconds)</label><input id="request-timeout" type="number" min="10" max="300" value="120"></div>
+              <div><label for="max-retries" data-i18n="label_max_retries">Max retries</label><input id="max-retries" type="number" min="0" max="3" value="1"></div>
+            </div>
+            <p class="hint" data-i18n="hint_timeout_max">Up to 300 seconds per request.</p>
+          </details>
+          <div class="button-row">
+            <button id="save-credentials-btn" type="button" data-i18n="btn_save">Save</button>
+            <button id="forget-key-btn" class="danger" type="button" data-i18n="btn_forget">Forget Key</button>
+          </div>
+          <p class="hint" id="key-storage-status" role="status" aria-live="polite">No saved key checked yet.</p>
+        </div>
+      </section>
 
-        <label for="pref-protect-root" data-i18n="label_protect_root">顶层散书签保护</label>
-        <select id="pref-protect-root">
-          <option value="yes" data-i18n="opt_protect_yes">保护 — 不自动整理根目录下的散书签</option>
-          <option value="no" data-i18n="opt_protect_no">允许 — 可将根目录散书签归入子文件夹</option>
-        </select>
+      <section id="strategy-tab" class="tab-panel" role="tabpanel" aria-labelledby="strategy-tab-btn" hidden>
+        <div class="panel">
+          <h2 data-i18n="label_strategy">Organization strategy</h2>
+          <p class="section-description" data-i18n="hint_strategy">Make the plan fit the way you browse. Changes save automatically.</p>
+          <label for="pref-planning-style" data-i18n="label_planning_style">Planning style</label>
+          <select id="pref-planning-style">
+            <option value="balanced" data-i18n="opt_style_balanced">Balanced</option>
+            <option value="conservative" data-i18n="opt_style_conservative">Conservative</option>
+            <option value="aggressive" data-i18n="opt_style_aggressive">Aggressive</option>
+          </select>
+          <label for="pref-protect-root" data-i18n="label_protect_root">Root loose bookmark protection</label>
+          <select id="pref-protect-root">
+            <option value="yes" data-i18n="opt_protect_yes">Protected — do not auto-move root loose bookmarks</option>
+            <option value="no" data-i18n="opt_protect_no">Allowed — may move root loose bookmarks into subfolders</option>
+          </select>
+          <label for="max-actions" data-i18n="label_max_actions">Max actions</label>
+          <input id="max-actions" type="number" min="1" max="80" value="40">
+          <label for="pref-sort-order" data-i18n="label_sort_order">Post-organization sort</label>
+          <select id="pref-sort-order">
+            <option value="none" data-i18n="opt_sort_none">No sorting (keep original order)</option>
+            <option value="alpha-asc" data-i18n="opt_sort_asc">Alphabetical (A→Z)</option>
+            <option value="alpha-desc" data-i18n="opt_sort_desc">Reverse alphabetical (Z→A)</option>
+          </select>
+        </div>
+      </section>
 
-        <label for="max-actions" data-i18n="label_max_actions">Max actions</label>
-        <input id="max-actions" type="number" min="1" max="80" value="40">
-
-        <label for="pref-sort-order" data-i18n="label_sort_order">整理后排序</label>
-        <select id="pref-sort-order">
-          <option value="none" data-i18n="opt_sort_none">不改变顺序（保持原样）</option>
-          <option value="alpha-asc" data-i18n="opt_sort_asc">按标题字母升序 (A→Z)</option>
-          <option value="alpha-desc" data-i18n="opt_sort_desc">按标题字母降序 (Z→A)</option>
-        </select>
-      </div>
-    </section>
-
-    <section id="diagnostics-tab" class="tab-panel" role="tabpanel" aria-labelledby="diagnostics-tab-btn" hidden>
-      <div class="panel">
-        <strong data-i18n="label_diagnostics">Diagnostics</strong>
-
-        <label for="pref-lang" data-i18n="label_language">Language</label>
-        <select id="pref-lang">
-          <option value="zh">中文</option>
-          <option value="en">English</option>
-        </select>
-
-        <button id="export-snapshot-btn" type="button" data-i18n="btn_export">Export Current Snapshot</button>
-        <div style="height: 8px;"></div>
-        <p class="hint" data-i18n="key_security_note">Stored keys are obfuscated using the extension ID, not strong encryption.</p>
-      </div>
-    </section>
+      <section id="diagnostics-tab" class="tab-panel" role="tabpanel" aria-labelledby="diagnostics-tab-btn" hidden>
+        <div class="panel">
+          <h2 data-i18n="label_diagnostics">Diagnostics</h2>
+          <p class="section-description" data-i18n="hint_diagnostics">Choose your language or export a bookmark backup.</p>
+          <label for="pref-lang" data-i18n="label_language">Language</label>
+          <select id="pref-lang"><option value="zh">中文</option><option value="en">English</option></select>
+          <button id="export-snapshot-btn" class="secondary" type="button" data-i18n="btn_export">Export Snapshot</button>
+          <p class="hint" data-i18n="key_security_note">Stored keys are obfuscated using the extension ID, not strong encryption.</p>
+        </div>
+      </section>
+    </main>
 
     <script src="shared/message_protocol.js"></script>
     <script src="shared/plan_schema.js"></script>

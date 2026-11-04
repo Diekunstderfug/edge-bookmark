@@ -16,13 +16,13 @@
 
     function actionDisplayStatus(action) {
       const type = String(action.action_type || "");
+      const status = String(action.status || "").trim();
+      if (status === "rejected") return "rejected";
       if (type === "keep_for_review") {
         return actionReviewAgreed(action) ? "executable" : "review";
       }
-      const status = String(action.status || "").trim();
       if (status === "approved" || status === "edited") return "executable";
       if (status === "blocked") return "blocked";
-      if (status === "rejected") return "rejected";
       return "pending";
     }
 

@@ -61,6 +61,42 @@ class PopupPlanViewTest(unittest.TestCase):
             },
         )
 
+    def test_rejected_review_items_remain_rejected_until_restored(self) -> None:
+        result = _run_node(
+            """
+            const action = {
+              status: "rejected",
+              action_type: "keep_for_review",
+              details: {review_agreed: true},
+            };
+            const rejected = {
+              displayStatus: view.actionDisplayStatus(action),
+              category: view.categoryKeyForAction(action),
+              agreed: view.actionReviewAgreed(action),
+            };
+            action.status = "proposed";
+            const restored = {
+              displayStatus: view.actionDisplayStatus(action),
+              category: view.categoryKeyForAction(action),
+            };
+            console.log(JSON.stringify({rejected, restored}));
+            """
+        )
+        self.assertEqual(
+            result,
+            {
+                "rejected": {
+                    "displayStatus": "rejected",
+                    "category": "__rejected__",
+                    "agreed": False,
+                },
+                "restored": {
+                    "displayStatus": "review",
+                    "category": "__review__",
+                },
+            },
+        )
+
     def test_categories_group_and_sort_review_and_rejected_last(self) -> None:
         result = _run_node(
             """

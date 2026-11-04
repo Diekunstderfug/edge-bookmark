@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-11-04 — Clearer popup layout and accessible plan review
+
+- Refreshed the popup with a consistent green palette, light/dark themes, clearer form spacing, empty-state guidance, a collapsible plan import, and sticky execution controls.
+- Status messages remain visible across all four sections; reduced-motion preferences and keyboard tab navigation are supported.
+- Added an explicit **Edit note** button with accessible labels for per-action revision notes. Request errors preserve the current plan preview and notes.
+- Fixed rejected `keep_for_review` items remaining in the review category, so **Undo Reject** is available.
+- Added regression coverage for tab navigation, document language, note controls, preview preservation, and rejected review items.
+
 ## 2026-09-30 — Anthropic/Gemini protocols, compatibility-fallback 4xx
 
 ### Extension
