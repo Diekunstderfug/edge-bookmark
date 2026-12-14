@@ -36,6 +36,19 @@ def _run_node(body: str) -> object:
 
 
 class PopupPlanViewTest(unittest.TestCase):
+    def test_correctable_ai_moves_exclude_policy_blocks_and_rejected_moves(self):
+        result = _run_node("""
+          const move = {action_type:'move_bookmark', from_path:'/Work/Inbox', to_path:'/Work/AI'};
+          const check = (status, finalize_reason, guardrail='compiled-activation') =>
+            view.canChangeDestination({...move, status, details:{guardrail, finalize_reason}});
+          console.log(JSON.stringify([
+            check('blocked','below-threshold'), check('blocked','unconfirmed-destination'),
+            check('blocked','below-threshold','extension-review-required'),
+            check('blocked','unknown'), check('rejected','below-threshold'),
+          ]));
+        """)
+        self.assertEqual(result, [True, True, False, False, False])
+
     def test_action_status_preserves_review_agreement_contract(self) -> None:
         result = _run_node(
             """

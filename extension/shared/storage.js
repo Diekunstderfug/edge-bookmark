@@ -22,8 +22,12 @@
   }
 
   function setInArea(area, key, value) {
+    return setMany({ [key]: value }, area);
+  }
+
+  function setMany(values, area = localArea()) {
     return new Promise(function (resolve, reject) {
-      area.set({ [key]: value }, function () {
+      area.set(values, function () {
         const lastError = runtimeLastError();
         if (lastError) {
           reject(new Error(lastError.message));
@@ -88,6 +92,7 @@
     saveLastPlan,
     saveLastReport,
     set,
+    setMany,
     setInArea,
   });
 })(globalThis);

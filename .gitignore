@@ -5,6 +5,8 @@ data/
 .sisyphus/
 .omx/
 .claude/
+.qoder/
+.vscode/
 
 # Personal exports, backups, browser dumps, and local datasets.
 *.bak

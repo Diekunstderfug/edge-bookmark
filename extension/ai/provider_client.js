@@ -71,7 +71,7 @@
               type: "json_schema",
               name: "bookmark_draft_plan",
               strict: true,
-              schema,
+              schema: strictActivationSchema(schema),
             },
           },
         });
@@ -149,7 +149,7 @@
           json_schema: {
             name: "bookmark_draft_plan",
             strict: true,
-            schema,
+            schema: strictActivationSchema(schema),
           },
         };
       } else if (attempt === "chat_json_object") {
@@ -283,6 +283,7 @@
         const httpError = new Error(`${response.status} ${message}`);
         httpError.httpStatus = response.status;
         httpError.retryable = classifyHttpError(response.status);
+        httpError.compatibilityFallback = COMPATIBILITY_STATUS_CODES.has(response.status);
         attachRetryAfterMetadata(httpError, response.headers);
         throw httpError;
       }
@@ -442,17 +443,28 @@
     });
   }
 
+  // Strict requests use empty strings for unused fields. Keep the local schema
+  // permissive for models that omit target and duplicate_of_id.
+  function strictActivationSchema(schema) {
+    const activations = schema?.properties?.activations;
+    const item = activations?.items;
+    if (!item?.properties) return schema;
+    return {
+      ...schema,
+      properties: {
+        ...schema.properties,
+        activations: {
+          ...activations,
+          items: { ...item, required: Object.keys(item.properties) },
+        },
+      },
+    };
+  }
+
+  const COMPATIBILITY_STATUS_CODES = new Set([400, 404, 405, 415, 422, 501]);
+
   function classifyHttpError(status) {
-    // 400/404/405/415/422/501 与 CLI 端 ai_planner.py 的
-    // COMPATIBILITY_FALLBACK_STATUS_CODES 对齐:这些状态码通常意味着当前
-    // 请求格式或端点不被 provider 支持,应回退到 auto 链的下一个格式,
-    // 而不是以 non-retryable 错误立即中止(501 由下方 5xx 分支覆盖)。
-    if (
-      status === 400 || status === 404 || status === 405 ||
-      status === 415 || status === 422
-    ) {
-      return true;
-    }
+    if (COMPATIBILITY_STATUS_CODES.has(status)) return true;
     if (status === 408 || status === 429) return true;
     if (status >= 500 && status <= 599) return true;
     return false;

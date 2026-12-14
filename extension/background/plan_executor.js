@@ -35,6 +35,7 @@
     async function execute(plan, executionOptions) {
       const runtime = executionOptions || {};
       const focusPath = runtime.focusPath || "";
+      const sortOrder = runtime.sortOrder || "none";
       const onProgress = typeof runtime.onProgress === "function"
         ? runtime.onProgress
         : async function () {};
@@ -56,6 +57,8 @@
 
       const succeeded = [];
       const failures = [];
+      const classifications = new Map();
+      const touchedFolderIds = new Set();
       const totalActions = planSchema.EXECUTION_ORDER.reduce(
         (sum, actionType) => sum + grouped.get(actionType).length,
         0,
@@ -69,25 +72,36 @@
       });
       await assertNotCancelled(shouldCancel);
       await onProgress("Starting plan execution...");
-      const bookmarkRoots = await bookmarkApi.getTree();
-      const indexes = bookmarkTree.buildFolderPathIndex(bookmarkRoots && bookmarkRoots[0]);
+      const wantsSort = sortOrder === "alpha-asc" || sortOrder === "alpha-desc";
+      const needsTree = planSchema.MUTATION_ACTION_TYPES.some((type) => grouped.get(type).length) ||
+        (wantsSort && Boolean(focusPath));
+      const indexes = needsTree
+        ? bookmarkTree.buildFolderPathIndex((await bookmarkApi.getTree())[0])
+        : {};
 
       let stoppedOnFailure = false;
       for (const actionType of planSchema.EXECUTION_ORDER) {
         for (const action of grouped.get(actionType)) {
           await assertNotCancelled(shouldCancel);
           try {
-            await actionHandlers.apply(action, {
+            const outcome = await actionHandlers.apply(action, {
               executionId,
               focusPath,
               idToPath: indexes.idToPath,
               pathToId: indexes.pathToId,
             });
+            if (actionType === "move_bookmark" && outcome?.undoId) {
+              classifications.set(outcome.undoId, { folderId: outcome.folderId, edited: outcome.edited });
+            }
+            if (outcome?.folderId && !outcome.unchanged) {
+              touchedFolderIds.add(outcome.folderId);
+            }
             succeeded.push({
               actionId: action.action_id || "",
               actionType,
               target: action.to_path || action.target_path || locatorLabel(action),
               result: "succeeded",
+              ...(outcome?.unchanged ? { unchanged: true } : {}),
               executed_at: now().toISOString(),
             });
           } catch (error) {
@@ -107,9 +121,26 @@
           const done = succeeded.length + failures.length;
           await checkpointStore.save({ executionId, totalActions, done, succeeded, failures });
           await onProgress(`Executing action ${done}/${totalActions}...`);
-          await assertNotCancelled(shouldCancel);
         }
         if (stoppedOnFailure) break;
+      }
+      // 两个动作之间只需在下一动作之前检查一次。最后一次进度更新后也可能取消。
+      if (totalActions && !stoppedOnFailure) await assertNotCancelled(shouldCancel);
+
+      let sortedFolders = 0;
+      if (!stoppedOnFailure && wantsSort && typeof bookmarkApi.getChildren === "function") {
+        if (touchedFolderIds.size === 0 && focusPath && indexes.pathToId?.get(focusPath)) {
+          touchedFolderIds.add(indexes.pathToId.get(focusPath));
+        }
+        if (touchedFolderIds.size > 0) {
+          await onProgress(`Sorting ${touchedFolderIds.size} folder(s)...`);
+          sortedFolders = await sortFolders(
+            touchedFolderIds,
+            sortOrder,
+            executionId,
+            shouldCancel,
+          );
+        }
       }
 
       const report = {
@@ -118,11 +149,53 @@
         executed_at: succeeded[0]?.executed_at || now().toISOString(),
         succeeded,
         failures,
+        ...(sortedFolders > 0 ? { sorted_folders: sortedFolders } : {}),
       };
       await saveReport(report);
       await checkpointStore.clear();
+      if (classifications.size && options.confirmClassifications) {
+        try {
+          await options.confirmClassifications(classifications);
+        } catch (_error) {
+          // A missing hint must never turn a successful execution into a retry.
+          console.warn("[BookmarkAdvisor] Could not save classification history.");
+        }
+      }
       await onProgress("Execution report saved for popup restore.");
       return report;
+    }
+
+    async function sortFolders(folderIds, sortOrder, executionId, shouldCancel) {
+      const collator = new Intl.Collator("zh-Hans-CN", { numeric: true, sensitivity: "base" });
+      const direction = sortOrder === "alpha-desc" ? -1 : 1;
+      let sortedCount = 0;
+      for (const folderId of folderIds) {
+        await assertNotCancelled(shouldCancel);
+        const children = (await bookmarkApi.getChildren(folderId)) || [];
+        if (children.length < 2) continue;
+        const subfolders = children.filter((child) => !child.url);
+        const bookmarks = children.filter((child) => Boolean(child.url));
+        if (bookmarks.length < 2) continue;
+        const sortedBookmarks = bookmarks.slice().sort(
+          (a, b) => direction * collator.compare(a.title || "", b.title || ""),
+        );
+        const desired = subfolders.concat(sortedBookmarks);
+        const currentIds = children.map((child) => child.id);
+        const desiredIds = desired.map((child) => child.id);
+        if (currentIds.every((id, index) => id === desiredIds[index])) continue;
+        if (typeof options.recordReorderedFolder === "function") {
+          await options.recordReorderedFolder(
+            executionId,
+            { action_id: "post-sort", action_type: "sort_folder" },
+            { id: folderId, childIds: currentIds },
+          );
+        }
+        for (let index = 0; index < desired.length; index += 1) {
+          await bookmarkApi.move(desired[index].id, { parentId: folderId, index });
+        }
+        sortedCount += 1;
+      }
+      return sortedCount;
     }
 
     return Object.freeze({ execute });

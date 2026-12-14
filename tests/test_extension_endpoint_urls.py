@@ -135,7 +135,7 @@ class ExtensionEndpointUrlTest(unittest.TestCase):
         self.assertIn("Revise the current reviewed bookmark plan", prompt_text)
         self.assertIn("Keep AI tools separate", prompt_text)
         self.assertIn("old reason", prompt_text)
-        self.assertIn("B 10 Example", prompt_text)
+        self.assertIn("B 10|Example||/收藏夹栏|U", prompt_text)
 
     def test_llm_schema_uses_lightweight_activations_not_full_actions(self):
         schema = self._node_eval("BookmarkAdvisorAI._activationResponseSchema()")

@@ -115,6 +115,19 @@
       debugLog(`calling generateReviewedPlan...`, "log");
       const result = await globalScope.BookmarkAdvisorAI.generateReviewedPlan({
         ...payload,
+        planCache: {
+          async get(key) {
+            const reply = await chrome.runtime.sendMessage({
+              type: MESSAGE_TYPES.OFFSCREEN_PLAN_CACHE, jobId, operation: "get", key,
+            });
+            return reply?.payload;
+          },
+          put(key, value) {
+            return chrome.runtime.sendMessage({
+              type: MESSAGE_TYPES.OFFSCREEN_PLAN_CACHE, jobId, operation: "put", key, payload: value,
+            });
+          },
+        },
         onProgress,
         signal: _abortController.signal,
       });

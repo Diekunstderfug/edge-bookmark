@@ -35,6 +35,97 @@ class ExtensionPlanExecutorModuleTest(unittest.TestCase):
         )
         return json.loads(completed.stdout.strip().splitlines()[-1])
 
+    def test_live_read_once_per_move_and_only_verified_replays_are_unchanged(self) -> None:
+        result = self._node_eval(
+            """
+            require('./extension/background/bookmark_tree.js');
+            require('./extension/background/action_handlers.js');
+            const bg = BookmarkAdvisor.Background;
+            const page = {id:'b', title:'Docs', url:'https://example.org/docs', parentId:'Inbox'};
+            const calls = [];
+            const checkpoints = [];
+            const api = {
+              getTree: async () => [{id:'0', children:[{id:'1', title:'Work',
+                children:['Inbox','Code','Other'].map(id=>({id,title:id}))}]}],
+              get: async id => { calls.push('get:' + id); return [{...page}]; },
+              move: async (id, {parentId}) => { calls.push('move:' + parentId); page.parentId=parentId; },
+            };
+            const bookmarkTree = bg.BookmarkTree.create({api, normalizeUrl: url=>url});
+            const undoLog = {recordMovedNode: async (_exec, _action, before) => {
+              calls.push('undo:' + before.parentId); return 'undo-1';
+            }};
+            const executor = bg.PlanExecutor.create({
+              bookmarkApi:api, bookmarkTree,
+              actionHandlers:bg.ActionHandlers.create({
+                bookmarkApi:api, bookmarkTree, undoLog, executionPolicy:bg.ExecutionPolicy,
+              }),
+              confirmClassifications:async rows => calls.push('history:' + rows.size),
+              checkpointStore:{save:async cp=>checkpoints.push(cp.done), clear:async()=>{}},
+              saveReport:async()=>{},
+            });
+            const action={action_type:'move_bookmark', status:'approved',
+              bookmark_locator:{id:page.id,title:page.title,url:page.url,folder_path:'/Work/Inbox'},
+              from_path:'/Work/Inbox',to_path:'/Work/Code'};
+            const run = actions=>executor.execute({actions},{focusPath:'/Work'});
+            const first=await run([action,action]);
+            const replay=await run([action]);
+            page.parentId='Other';
+            const changedParent=await run([action]);
+            page.parentId='Code'; page.url+='-changed';
+            const changedUrl=await run([action]);
+            console.log(JSON.stringify({
+              calls, checkpoints, first:first.succeeded.map(row=>!!row.unchanged),
+              replay:replay.succeeded[0].unchanged,
+              errors:[changedParent, changedUrl].map(report=>report.failures[0].error),
+            }));
+            """
+        )
+        self.assertEqual(result["calls"], [
+            "get:b", "undo:Inbox", "move:Code", "get:b", "history:1", "get:b", "get:b", "get:b",
+        ])
+        self.assertEqual(result["checkpoints"], [0, 1, 2, 0, 1, 0, 1, 0, 1])
+        self.assertEqual(result["first"], [False, True])
+        self.assertTrue(result["replay"])
+        self.assertTrue(all("did not match" in error for error in result["errors"]))
+
+    def test_review_only_avoids_tree_and_cancellation_still_checks_each_boundary(self) -> None:
+        result = self._node_eval(
+            """
+            require('./extension/background/action_handlers.js');
+            const bg=BookmarkAdvisor.Background;
+            const bookmarkApi={getTree:async()=>{throw new Error('unexpected tree read')}};
+            const bookmarkTree={};
+            const executor=bg.PlanExecutor.create({
+              bookmarkApi,bookmarkTree,
+              actionHandlers:bg.ActionHandlers.create({
+                bookmarkApi,bookmarkTree,undoLog:{},executionPolicy:bg.ExecutionPolicy,
+              }),
+              checkpointStore:{save:async()=>{},clear:async()=>{}},saveReport:async()=>{},
+            });
+            const action={action_type:'keep_for_review',status:'approved',details:{review_agreed:true}};
+            const plan={actions:[action,action,action]};
+            let checks=0;
+            const report=await executor.execute(plan,{shouldCancel:async()=>{checks++;return false}});
+            const cancellations=[];
+            for(const stopAfter of [1,3]) {
+              let done=0;
+              try {
+                await executor.execute(plan,{
+                  onProgress:async text=>{if(text.startsWith('Executing action')) done++;},
+                  shouldCancel:async()=>done>=stopAfter,
+                });
+              } catch(error) { cancellations.push([done,error.name]); }
+            }
+            console.log(JSON.stringify({
+              checks,unchanged:report.succeeded.map(row=>row.unchanged),cancellations,
+            }));
+            """
+        )
+        self.assertEqual(result, {
+            "checks": 5, "unchanged": [True] * 3,
+            "cancellations": [[1, "AbortError"], [3, "AbortError"]],
+        })
+
     def test_executor_applies_only_executable_actions_in_contract_order(self) -> None:
         result = self._node_eval(
             """
@@ -134,6 +225,65 @@ class ExtensionPlanExecutorModuleTest(unittest.TestCase):
         self.assertEqual(
             result,
             {"name": "AbortError", "message": "Cancelled by user.", "checks": 1},
+        )
+
+    def test_post_execution_deterministic_sort_preserves_subfolders_and_records_undo(self) -> None:
+        result = self._node_eval(
+            """
+            require('./extension/background/bookmark_tree.js');
+            require('./extension/background/action_handlers.js');
+            const bg = BookmarkAdvisor.Background;
+            const children = [
+              { id: 'f-sub', title: 'Subfolder' },
+              { id: 'b-z', title: 'Zeta', url: 'https://z.example' },
+              { id: 'b-a', title: 'Alpha', url: 'https://a.example' },
+              { id: 'b-m', title: 'Middle', url: 'https://m.example' },
+            ];
+            const moveCalls = [];
+            const reorderRecords = [];
+            const api = {
+              getTree: async () => [{ id: '0', children: [{ id: '1', title: 'Work', children: [{ id: 'f-dest', title: 'Dest', children }] }] }],
+              getChildren: async (id) => (id === 'f-dest' ? children.slice() : []),
+              move: async (id, dest) => { moveCalls.push([id, dest]); },
+            };
+            const bookmarkTree = bg.BookmarkTree.create({ api, normalizeUrl: (u) => u });
+            const executor = bg.PlanExecutor.create({
+              bookmarkApi: api,
+              bookmarkTree,
+              actionHandlers: { apply: async () => ({ folderId: 'f-dest' }) },
+              recordReorderedFolder: async (execId, action, before) => reorderRecords.push({ execId, action, before }),
+              checkpointStore: { save: async () => {}, clear: async () => {} },
+              saveReport: async () => {},
+              createExecutionId: () => 'exec-sort',
+            });
+            const plan = {
+              plan_version: '2',
+              actions: [{
+                action_id: 'm1', action_type: 'move_bookmark', status: 'approved',
+                bookmark_locator: { id: 'b-a' }, to_path: '/Work/Dest',
+              }],
+            };
+            const report = await executor.execute(plan, { focusPath: '/Work', sortOrder: 'alpha-asc' });
+            console.log(JSON.stringify({
+              sortedFolders: report.sorted_folders,
+              moveCalls,
+              reorderRecords,
+            }));
+            """
+        )
+        self.assertEqual(result["sortedFolders"], 1)
+        self.assertEqual(
+            result["moveCalls"],
+            [
+                ["f-sub", {"parentId": "f-dest", "index": 0}],
+                ["b-a", {"parentId": "f-dest", "index": 1}],
+                ["b-m", {"parentId": "f-dest", "index": 2}],
+                ["b-z", {"parentId": "f-dest", "index": 3}],
+            ],
+        )
+        self.assertEqual(
+            result["reorderRecords"][0]["before"],
+            {"id": "f-dest", "childIds": ["f-sub", "b-z", "b-a", "b-m"]},
         )
 
 

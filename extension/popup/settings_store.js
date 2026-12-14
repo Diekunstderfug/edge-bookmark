@@ -23,6 +23,10 @@
     validateDependencies(chromeApi, protocol, aiEndpoint);
 
     const storageKeys = protocol.STORAGE_KEYS;
+    const browserLang = chromeApi.i18n && typeof chromeApi.i18n.getUILanguage === "function"
+      ? String(chromeApi.i18n.getUILanguage() || "").toLowerCase()
+      : "";
+    const defaultLang = browserLang.startsWith("zh") ? "zh" : "en";
     const defaultLlmSettings = Object.freeze({
       apiBaseUrl: aiEndpoint.DEFAULT_API_BASE_URL,
       apiStyle: aiEndpoint.DEFAULT_API_STYLE,
@@ -31,9 +35,12 @@
     });
     const defaultPreferences = Object.freeze({
       protectRootLooseBookmarks: "yes",
+      classificationHistory: "yes",
       sortOrder: "none",
       planningStyle: "balanced",
-      lang: "en",
+      folderDepth: "balanced",
+      autoDedup: "no",
+      lang: defaultLang,
     });
     const defaultUiDraft = Object.freeze({
       activeTab: "organize",
@@ -122,6 +129,7 @@
     function normalizePreferences(saved) {
       const value = saved && typeof saved === "object" ? saved : {};
       return {
+        classificationHistory: value.classificationHistory === "no" ? "no" : "yes",
         protectRootLooseBookmarks: ["yes", "no"].includes(value.protectRootLooseBookmarks)
           ? value.protectRootLooseBookmarks
           : defaultPreferences.protectRootLooseBookmarks,
@@ -131,6 +139,12 @@
         planningStyle: ["balanced", "conservative", "aggressive"].includes(value.planningStyle)
           ? value.planningStyle
           : defaultPreferences.planningStyle,
+        folderDepth: ["flat", "balanced", "deep"].includes(value.folderDepth)
+          ? value.folderDepth
+          : defaultPreferences.folderDepth,
+        autoDedup: ["yes", "no"].includes(value.autoDedup)
+          ? value.autoDedup
+          : defaultPreferences.autoDedup,
         lang: ["zh", "en"].includes(value.lang)
           ? value.lang
           : defaultPreferences.lang,

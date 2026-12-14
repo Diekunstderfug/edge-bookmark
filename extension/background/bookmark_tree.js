@@ -15,107 +15,87 @@
       throw new Error("BookmarkTree requires normalizeUrl(url).");
     }
 
-    async function resolveFolderId(action, folderPathIndex, idToPath) {
+    // 只在当前动作中复用已校验节点。下一动作仍从浏览器读取实时元数据。
+    async function readCandidate(id) {
+      if (!id) return null;
+      try {
+        const nodes = await api.get(id);
+        return nodes?.[0] || null;
+      } catch (_error) {
+        return null;
+      }
+    }
+
+    async function resolveFolderNode(action, folderPathIndex, idToPath) {
       const locator = action.folder_locator || {};
-      const candidateId = locator.id || action.folder_id || "";
-      if (candidateId) {
-        let nodes = null;
-        try {
-          nodes = await api.get(candidateId);
-        } catch (_error) {
-          nodes = null;
+      let node = await readCandidate(locator.id || action.folder_id);
+      if (!node) {
+        const path = expectedFolderPath(action);
+        if (!path) return null;
+        const id = folderPathIndex?.get(path) ||
+          resolvePathToFolderId((await api.getTree())[0], path);
+        if (!id) return null;
+        [node] = await api.get(id);
+      }
+      if (!node || node.url || !await folderNodeMatchesLocator(node, action, idToPath)) {
+        throw new Error("Folder locator id did not match the current folder metadata");
+      }
+      return node;
+    }
+
+    async function resolveFolderId(action, folderPathIndex, idToPath) {
+      return (await resolveFolderNode(action, folderPathIndex, idToPath))?.id || "";
+    }
+
+    async function resolveBookmarkNode(action, idToPath, destinationId) {
+      const locator = action.bookmark_locator || {};
+      const candidateId = locator.id || action.bookmark_id;
+      const node = await readCandidate(candidateId);
+      if (node) {
+        // 重放已完成的移动，仅当同一 ID、完整 URL 和目标目录 ID 一致时
+        // 接受目标路径；标题、归一化 URL 和目录路径仍须通过校验。
+        const replay = action.action_type === "move_bookmark" && destinationId &&
+          node.id === candidateId && node.parentId === destinationId &&
+          locator.url && node.url === locator.url;
+        const expectedPath = replay ? action.to_path : locator.folder_path;
+        if (!node.url || !await bookmarkNodeMatchesLocator(node, action, idToPath, expectedPath)) {
+          throw new Error("Bookmark locator id did not match the current bookmark metadata");
         }
-        if (nodes && nodes[0]) {
-          if (!nodes[0].url && await folderNodeMatchesLocator(nodes[0], action, idToPath)) {
-            return candidateId;
-          }
-          throw new Error("Folder locator id did not match the current folder metadata");
-        }
+        return node;
       }
 
-      const path = locator.path || action.from_path || "";
-      if (!path) return "";
-      if (folderPathIndex && folderPathIndex.has(path)) {
-        return folderPathIndex.get(path);
+      const query = locator.url ? { url: locator.url }
+        : locator.title ? { title: locator.title }
+        : locator.normalized_url ? { url: locator.normalized_url }
+        : null;
+      if (!query) return null;
+      let match = null;
+      for (const candidate of await api.search(query)) {
+        if (!candidate.url || !await bookmarkNodeMatchesLocator(candidate, action, idToPath)) continue;
+        if (match) throw new Error("Multiple bookmarks match the stale locator");
+        match = candidate;
       }
-      const tree = await api.getTree();
-      return resolvePathToFolderId(tree[0], path, folderPathIndex);
+      if (!match) return null;
+      const [current] = await api.get(match.id);
+      if (!current?.url || !await bookmarkNodeMatchesLocator(current, action, idToPath)) {
+        throw new Error("Bookmark metadata changed after locator search");
+      }
+      return current;
     }
 
     async function resolveBookmarkId(action, idToPath) {
-      const locator = action.bookmark_locator || {};
-      const candidateId = locator.id || action.bookmark_id || "";
-      const hasTitle = typeof locator.title === "string" && locator.title.length > 0;
-      const hasStrongLocator = Boolean(locator.url || locator.normalized_url || hasTitle);
-      if (candidateId) {
-        let nodes = null;
-        try {
-          nodes = await api.get(candidateId);
-        } catch (_error) {
-          nodes = null;
-        }
-        if (nodes && nodes[0]) {
-          if (nodes[0].url && await bookmarkNodeMatchesLocator(nodes[0], action, idToPath)) {
-            return candidateId;
-          }
-          throw new Error("Bookmark locator id did not match the current bookmark metadata");
-        }
-        if (!hasStrongLocator) return "";
-      }
-
-      const searchUrl = locator.url || "";
-      if (searchUrl) {
-        const matches = await api.search({ url: searchUrl });
-        for (const node of matches) {
-          if (
-            (locator.title ? node.title === locator.title : true) &&
-            (locator.folder_path
-              ? await nodeParentPath(node.parentId, idToPath) === locator.folder_path
-              : true)
-          ) {
-            return node.id;
-          }
-        }
-      }
-
-      const searchQuery = hasTitle
-        ? { title: locator.title }
-        : locator.normalized_url
-          ? { url: locator.normalized_url }
-          : null;
-      if (!searchQuery) return "";
-
-      const allMatches = await api.search(searchQuery);
-      for (const node of allMatches) {
-        if (!node.url) continue;
-        if (
-          (locator.normalized_url
-            ? normalizeUrl(node.url || "") === locator.normalized_url
-            : true) &&
-          (locator.folder_path
-            ? await nodeParentPath(node.parentId, idToPath) === locator.folder_path
-            : true)
-        ) {
-          return node.id;
-        }
-      }
-      return "";
+      return (await resolveBookmarkNode(action, idToPath))?.id || "";
     }
 
-    async function bookmarkNodeMatchesLocator(node, action, idToPath) {
+    async function bookmarkNodeMatchesLocator(node, action, idToPath, expectedPath) {
       const locator = action.bookmark_locator || {};
       if (locator.title && node.title !== locator.title) return false;
       if (locator.url && node.url !== locator.url) return false;
       if (locator.normalized_url && normalizeUrl(node.url || "") !== locator.normalized_url) {
         return false;
       }
-      if (
-        locator.folder_path &&
-        await nodeParentPath(node.parentId, idToPath) !== locator.folder_path
-      ) {
-        return false;
-      }
-      return true;
+      const path = expectedPath || locator.folder_path;
+      return !path || await nodeParentPath(node.parentId, idToPath) === path;
     }
 
     async function folderNodeMatchesLocator(node, action, idToPath) {
@@ -258,7 +238,9 @@
       nodeParentPath,
       removeFolderPathIndexPrefix,
       resolveBookmarkId,
+      resolveBookmarkNode,
       resolveFolderId,
+      resolveFolderNode,
       resolvePathToFolderId,
       updateFolderPathIndexPrefix,
     });

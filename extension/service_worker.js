@@ -21,6 +21,7 @@ importScripts(
   "ai/fast_rules.js",
   "ai/snapshot_model.js",
   "ai/batching.js",
+  "ai/plan_cache.js",
   "ai/prompt_codec.js",
   "ai/response_codec.js",
   "ai/provider_client.js",
@@ -57,6 +58,8 @@ const PLAN_EXECUTOR = BACKGROUND.PlanExecutor.create({
   planSchema: BookmarkAdvisor.PlanSchema,
   executionPolicy: EXECUTION_POLICY,
   actionHandlers: ACTION_HANDLERS,
+  confirmClassifications: UNDO_LOG.confirmClassifications,
+  recordReorderedFolder: UNDO_LOG.recordReorderedFolder,
   bookmarkApi: BOOKMARK_API,
   bookmarkTree: BOOKMARK_TREE,
   checkpointStore: {
@@ -82,6 +85,7 @@ const OFFSCREEN_CLIENT = BACKGROUND.OffscreenClient.create({
 const JOB_HANDLERS = BACKGROUND.JobHandlers.create({
   protocol: PROTOCOL,
   snapshotExport: SNAPSHOT_EXPORT,
+  recentClassifications: UNDO_LOG.recentClassifications,
   runLlm: runLlmTransport,
   executePlan: executePlanForJob,
   saveLastPlan,
@@ -123,16 +127,40 @@ chrome.alarms.onAlarm.addListener((alarm) => {
 });
 void JOB_LIFECYCLE.cleanupOnStartup();
 
-function runLlmTransport(job, mode, payload, controller) {
-  return OFFSCREEN_CLIENT.run(job, mode, payload, {
-    controller,
-    onProgress: (message) => JOB_STORE.progress(job, message),
-  });
+const PLAN_CACHE = BookmarkAdvisor.AI.PlanCache.create();
+let cacheLoaded = false;
+
+async function runLlmTransport(job, mode, payload, controller) {
+  const planCache = mode === "generate" ? PLAN_CACHE : null;
+  const area = chrome.storage.session;
+  const key = PROTOCOL.STORAGE_KEYS.PLAN_CACHE;
+  if (planCache && area && !cacheLoaded) {
+    try {
+      planCache.restore(await STORAGE.getFromArea(area, key));
+    } catch (_error) {
+      swLog("Session cache unavailable, using in-memory results.");
+    }
+    cacheLoaded = true;
+  }
+  try {
+    return await OFFSCREEN_CLIENT.run(job, mode, payload, {
+      controller,
+      planCache,
+      onProgress: (message) => JOB_STORE.progress(job, message),
+    });
+  } finally {
+    // Preserve validated batches even if another request failed. One write per job.
+    const changed = planCache?.changes();
+    if (area && changed) {
+      await STORAGE.setInArea(area, key, changed).catch(() => swLog("Could not update session cache."));
+    }
+  }
 }
 
 function executePlanForJob(plan, focusPath, onProgress, jobContext) {
   return PLAN_EXECUTOR.execute(plan, {
     focusPath,
+    sortOrder: (jobContext && jobContext.sortOrder) || "none",
     onProgress,
     shouldCancel: () => JOB_LIFECYCLE.isCancellationRequested(jobContext && jobContext.id),
   });

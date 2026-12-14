@@ -182,6 +182,13 @@
         updated_at: nowTimestamp(),
       };
       runningJobId = job.id;
+      // Acknowledge only after the new job is visible to waiters and cancellation.
+      try {
+        await jobStore.save(job);
+      } catch (error) {
+        clearRunningJobState(job.id, controller);
+        throw error;
+      }
       return { job, jobAbortController: controller };
     }
 
@@ -190,7 +197,8 @@
       if (reserved.error) {
         return { error: reserved.error };
       }
-      void runDetached(reserved.job, payload, reserved.jobAbortController);
+      void runDetached(reserved.job, payload, reserved.jobAbortController)
+        .catch((error) => log("[BookmarkAdvisor][SW] Could not persist job failure:", errorMessage(error)));
       return { job: reserved.job };
     }
 
@@ -207,7 +215,6 @@
     }
 
     async function runReservedForeground(job, payload, controller) {
-      await jobStore.save(job);
       let fullResult = null;
       try {
         fullResult = await runJob(job, payload, controller);
@@ -223,17 +230,15 @@
 
     async function runDetached(job, payload, controller) {
       try {
-        await jobStore.save(job);
         await runJob(job, payload, controller);
       } catch (error) {
         await fail(job, errorMessage(error));
-        clearRunningJobState(job.id, controller);
       }
     }
 
     async function runJob(job, payload, controller) {
-      startHeartbeat(job);
       try {
+        startHeartbeat(job);
         return await jobHandlers.run(job, payload, {
           controller,
           ensureOffscreen: offscreenClient.ensureDocument,
@@ -300,6 +305,9 @@
         return fail(job, "Background job timed out before completion.");
       }
       if (job && job.status === statuses.RUNNING && (job.stage || "") === jobStages.LLM) {
+        // This worker also owns document startup and the direct transport.
+        // A ping can legitimately report idle until the LLM request is dispatched.
+        if (job.id === runningJobId && job.owner_run_id === runId) return job;
         const verified = await verifyOffscreenLlmJob(job);
         return verified.job;
       }
@@ -487,22 +495,19 @@
     }
 
     async function heartbeatTick(job) {
-      const current = await jobStore.get();
+      const current = await jobStore.heartbeat(job, runId);
       if (!current || !job || current.id !== job.id || current.status !== statuses.RUNNING) {
         stopHeartbeat();
         return current || null;
       }
-      if (current.owner_run_id !== runId) {
-        if (jobStore.isStaleRunning(current)) {
-          log(`[BookmarkAdvisor][SW] orphan job=${current.id} exceeded stale threshold during alarm tick; failing.`);
-          return fail(
-            current,
-            "Background job became stale (service worker restarted or stopped responding).",
-          );
-        }
-        return current;
+      if (current.owner_run_id !== runId && jobStore.isStaleRunning(current)) {
+        log(`[BookmarkAdvisor][SW] orphan job=${current.id} exceeded stale threshold during alarm tick; failing.`);
+        return fail(
+          current,
+          "Background job became stale (service worker restarted or stopped responding).",
+        );
       }
-      return jobStore.save({ ...current, updated_at: nowTimestamp() });
+      return current;
     }
 
     async function handleAlarm(alarm) {
@@ -581,6 +586,7 @@
       "fail",
       "get",
       "hasValidRunningTimestamp",
+      "heartbeat",
       "isFreshRunning",
       "isStaleRunning",
       "isStartupStaleRunning",

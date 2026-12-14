@@ -20,6 +20,15 @@
     const JOB_TYPES = protocol.JOB_TYPES;
     const JOB_STAGES = protocol.JOB_STAGES;
 
+    async function addClassificationHistory(request) {
+      if (!options.recentClassifications || request.preferences?.classificationHistory === "no") return;
+      try {
+        request.classificationHistory = await options.recentClassifications(request.snapshot);
+      } catch (_error) {
+        log("[BookmarkAdvisor][SW] Classification history unavailable.");
+      }
+    }
+
     async function run(job, payload, context) {
       const runtime = context || {};
       if (job.type === JOB_TYPES.GENERATE_AI_PLAN) {
@@ -56,6 +65,7 @@
       }
       await onProgress("Calling LLM via offscreen document...");
       const llmPayload = generationLlmPayload(payload, snapshot);
+      await addClassificationHistory(llmPayload);
       const result = await runLlm(job, "generate", llmPayload, context.controller);
 
       await setStage(job, JOB_STAGES.SAVE);
@@ -91,6 +101,7 @@
       }
       await onProgress("Calling LLM via offscreen document...");
       const llmPayload = revisionLlmPayload(payload, snapshot);
+      await addClassificationHistory(llmPayload.options);
       const result = await runLlm(job, "revise", llmPayload, context.controller);
 
       await setStage(job, JOB_STAGES.SAVE);
@@ -104,11 +115,14 @@
     async function apply(job, payload, context) {
       const onProgress = requireCallback(context, "onProgress");
       const finish = requireCallback(context, "finish");
+      const jobContext = payload.sortOrder && payload.sortOrder !== "none"
+        ? { id: job.id, sortOrder: payload.sortOrder }
+        : { id: job.id };
       const result = await executePlan(
         payload.plan,
         payload.focusPath || "",
         onProgress,
-        { id: job.id },
+        jobContext,
       );
       await finish(job, result, "Execution complete.");
       return result;
@@ -120,6 +134,7 @@
   function generationLlmPayload(payload, snapshot) {
     const options = payload.options || {};
     return {
+      refreshCache: options.refreshCache === true,
       apiKey: options.apiKey,
       apiBaseUrl: options.apiBaseUrl,
       apiStyle: options.apiStyle,

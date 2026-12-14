@@ -10,6 +10,7 @@
     const bookmarkTree = options.bookmarkTree;
     const executionPolicy = options.executionPolicy;
     const undoLog = options.undoLog;
+    const unchanged = Object.freeze({ unchanged: true });
 
     if (!bookmarkApi) {
       throw new Error("ActionHandlers requires bookmarkApi.");
@@ -63,11 +64,13 @@
         pathToId,
         idToPath,
       );
+      if (!result.createdFolders.length) return unchanged;
       if (executionId) {
         for (const folder of result.createdFolders) {
           await undoLog.recordCreatedFolder(executionId, action, folder);
         }
       }
+      return { folderId: result.id };
     }
 
     async function renameFolder(action, context) {
@@ -75,11 +78,10 @@
         throw new Error("rename_folder requires to_name");
       }
       const { executionId, pathToId, idToPath } = contextValues(context);
-      const folderId = await bookmarkTree.resolveFolderId(action, pathToId, idToPath);
-      if (!folderId) {
-        throw new Error("Could not resolve folder by locator");
-      }
-      const [folderNode] = await bookmarkApi.get(folderId);
+      const folderNode = await bookmarkTree.resolveFolderNode(action, pathToId, idToPath);
+      if (!folderNode) throw new Error("Could not resolve folder by locator");
+      const folderId = folderNode.id;
+      if (folderNode.title === action.to_name) return unchanged;
       if (executionId) {
         await undoLog.recordRenamedFolder(
           executionId,
@@ -98,11 +100,9 @@
 
     async function deleteEmptyFolder(action, context) {
       const { executionId, pathToId, idToPath } = contextValues(context);
-      const folderId = await bookmarkTree.resolveFolderId(action, pathToId, idToPath);
-      if (!folderId) {
-        throw new Error("Could not resolve folder by locator");
-      }
-      const [folderNode] = await bookmarkApi.get(folderId);
+      const folderNode = await bookmarkTree.resolveFolderNode(action, pathToId, idToPath);
+      if (!folderNode) throw new Error("Could not resolve folder by locator");
+      const folderId = folderNode.id;
       const folderPath = bookmarkTree.expectedFolderPath(action) ||
         await currentFolderPath(folderNode, idToPath);
 
@@ -137,17 +137,13 @@
         throw new Error("move_folder requires to_path");
       }
       const { focusPath, executionId, pathToId, idToPath } = contextValues(context);
-      const sourceFolderId = await bookmarkTree.resolveFolderId(action, pathToId, idToPath);
-      if (!sourceFolderId) {
-        throw new Error("Could not resolve folder by locator");
-      }
-      const fromPath = bookmarkTree.expectedFolderPath(action);
-      if (fromPath && (action.to_path === fromPath || action.to_path.startsWith(`${fromPath}/`))) {
+      const sourceNode = await bookmarkTree.resolveFolderNode(action, pathToId, idToPath);
+      if (!sourceNode) throw new Error("Could not resolve folder by locator");
+      const sourceFolderId = sourceNode.id;
+      const actualSourcePath = await currentFolderPath(sourceNode, idToPath);
+      if (action.to_path === actualSourcePath || action.to_path.startsWith(`${actualSourcePath}/`)) {
         throw new Error("move_folder destination must not be the source folder or its descendant");
       }
-
-      const [sourceNode] = await bookmarkApi.get(sourceFolderId);
-      const actualSourcePath = await currentFolderPath(sourceNode, idToPath);
       executionPolicy.assertPathWithinFocus(
         actualSourcePath,
         focusPath,
@@ -158,6 +154,7 @@
         pathToId,
         idToPath,
       );
+      if (destination.id === sourceNode.parentId) return unchanged;
       if (executionId) {
         await undoLog.recordMovedNode(executionId, action, {
           id: sourceFolderId,
@@ -167,10 +164,10 @@
       }
       await bookmarkApi.move(sourceFolderId, { parentId: destination.id });
       if (pathToId) {
-        const oldPath = fromPath || actualSourcePath;
         const newPath = nodePath(action.to_path, sourceNode.title);
-        bookmarkTree.updateFolderPathIndexPrefix(pathToId, oldPath, newPath, idToPath);
+        bookmarkTree.updateFolderPathIndexPrefix(pathToId, actualSourcePath, newPath, idToPath);
       }
+      return { folderId: destination.id };
     }
 
     async function moveBookmark(action, context) {
@@ -178,11 +175,9 @@
         throw new Error("move_bookmark requires to_path");
       }
       const { focusPath, executionId, pathToId, idToPath } = contextValues(context);
-      const bookmarkId = await bookmarkTree.resolveBookmarkId(action, idToPath);
-      if (!bookmarkId) {
-        throw new Error("Could not resolve bookmark by locator");
-      }
-      const [node] = await bookmarkApi.get(bookmarkId);
+      const node = await bookmarkTree.resolveBookmarkNode(action, idToPath, pathToId?.get(action.to_path));
+      if (!node) throw new Error("Could not resolve bookmark by locator");
+      const bookmarkId = node.id;
       const actualSourcePath = await bookmarkTree.nodeParentPath(node.parentId, idToPath);
       executionPolicy.assertPathWithinFocus(
         actualSourcePath,
@@ -194,8 +189,10 @@
         pathToId,
         idToPath,
       );
+      if (destination.id === node.parentId) return unchanged;
+      let undoId;
       if (executionId) {
-        await undoLog.recordMovedNode(executionId, action, {
+        undoId = await undoLog.recordMovedNode(executionId, action, {
           id: bookmarkId,
           parentId: node.parentId,
           title: node.title,
@@ -203,17 +200,19 @@
         });
       }
       await bookmarkApi.move(bookmarkId, { parentId: destination.id });
+      if (undoId && !action.details?.rule_override && !action.details?.evidence?.rule_override) {
+        return { undoId, folderId: destination.id, edited: action.status === "edited" };
+      }
+      return { folderId: destination.id };
     }
 
     async function removeDuplicate(action, context) {
       const { focusPath, executionId, pathToId, idToPath } = contextValues(context);
       // 保留当前执行语义：duplicate locator 自己做实时 parent path 校验，
       // 而不是依赖执行开始时构建的 idToPath 快照。
-      const bookmarkId = await bookmarkTree.resolveBookmarkId(action);
-      if (!bookmarkId) {
-        throw new Error("Could not resolve bookmark by locator");
-      }
-      const [node] = await bookmarkApi.get(bookmarkId);
+      const node = await bookmarkTree.resolveBookmarkNode(action);
+      if (!node) throw new Error("Could not resolve bookmark by locator");
+      const bookmarkId = node.id;
       const actualSourcePath = await bookmarkTree.nodeParentPath(node.parentId, idToPath);
       executionPolicy.assertPathWithinFocus(
         actualSourcePath,
@@ -231,6 +230,7 @@
         pathToId,
         idToPath,
       );
+      if (quarantineFolder.id === node.parentId) return unchanged;
       if (executionId) {
         await undoLog.recordMovedNode(executionId, action, {
           id: bookmarkId,
@@ -242,7 +242,7 @@
       await bookmarkApi.move(bookmarkId, { parentId: quarantineFolder.id });
     }
 
-    async function keepForReview() {}
+    async function keepForReview() { return unchanged; }
 
     const handlers = Object.freeze({
       create_folder: createFolder,
@@ -264,7 +264,7 @@
       if (!handler) {
         throw new Error(`Unsupported action_type: ${action.action_type}`);
       }
-      await handler(action, context || {});
+      return handler(action, context || {});
     }
 
     return Object.freeze({ apply });

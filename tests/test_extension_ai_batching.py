@@ -76,7 +76,7 @@ class ExtensionAiBatchingTest(unittest.TestCase):
         )
         self.assertEqual(result, {"maximum": 2, "results": [0, 10, 20, 30]})
 
-    def test_merge_deduplicates_by_confidence_and_prefers_action_over_review_on_tie(self) -> None:
+    def test_merge_deduplicates_exact_rows_but_preserves_conflicts_for_review(self) -> None:
         result = self._node_eval(
             """
             const merged = batching.mergeActivationPayloads([
@@ -98,10 +98,12 @@ class ExtensionAiBatchingTest(unittest.TestCase):
         )
         self.assertEqual(result["summary"]["overview"], "part one; part two")
         actions = result["activations"]
-        self.assertEqual([item["op"] for item in actions], ["create_folder", "move_bookmark", "move_bookmark"])
-        self.assertEqual(actions[0]["confidence"], 0.9)
-        self.assertEqual(actions[1]["node_id"], "b1")
-        self.assertEqual(actions[2]["target"], "/C")
+        self.assertEqual([item["op"] for item in actions], [
+            "keep_for_review", "create_folder", "move_bookmark", "move_bookmark", "move_bookmark",
+        ])
+        self.assertEqual(actions[1]["confidence"], 0.9)
+        self.assertEqual([item["node_id"] for item in actions], ["b1", "", "b1", "b2", "b2"])
+        self.assertEqual([item["target"] for item in actions[-2:]], ["/B", "/C"])
 
 
 if __name__ == "__main__":

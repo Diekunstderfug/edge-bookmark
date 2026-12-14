@@ -72,7 +72,8 @@ def _build_parser() -> argparse.ArgumentParser:
     export_fast_rules_parser.add_argument("--workspace", default=".")
 
     export_snapshot_parser = subparsers.add_parser("export-snapshot")
-    export_snapshot_parser.add_argument("--input", default=DEFAULT_EDGE_BOOKMARKS)
+    export_snapshot_parser.add_argument(
+        "--input", default=DEFAULT_EDGE_BOOKMARKS)
     export_snapshot_parser.add_argument("--out")
     export_snapshot_parser.add_argument("--workspace", default=".")
 
@@ -113,7 +114,8 @@ def _build_parser() -> argparse.ArgumentParser:
     finalize_parser.add_argument("--input", required=True)
     finalize_parser.add_argument("--out")
     finalize_parser.add_argument("--workspace", default=".")
-    finalize_parser.add_argument("--auto-approve-threshold", type=float, default=0.85)
+    finalize_parser.add_argument(
+        "--auto-approve-threshold", type=float, default=0.85)
 
     diff_parser = subparsers.add_parser("diff-snapshot")
     diff_parser.add_argument("--before", required=True)
@@ -198,8 +200,10 @@ def _run_heuristic_plan(args: argparse.Namespace, build_plan) -> int:
     print(f"rules={rules.source_path}")
     print(f"actions={len(plan.actions)}")
     if args.apply:
-        output_path = workspace / "data" / "output" / f"{base_name}_applied.json"
-        applied_path = apply_plan(plan, output_path, write_source=args.write_source)
+        output_path = workspace / "data" / \
+            "output" / f"{base_name}_applied.json"
+        applied_path = apply_plan(
+            plan, output_path, write_source=args.write_source)
         if args.write_source:
             print("mode=fallback-debug-write-source")
         print(f"applied={applied_path}")
@@ -236,7 +240,8 @@ def _cmd_apply(args: argparse.Namespace) -> int:
     )
     output_name = slugify(plan.mode) + "_" + _timestamp() + ".json"
     destination = workspace / "data" / "output" / output_name
-    applied_path = apply_plan(plan, destination, write_source=args.write_source)
+    applied_path = apply_plan(
+        plan, destination, write_source=args.write_source)
     print(applied_path)
     return 0
 
@@ -316,15 +321,19 @@ def _cmd_build_review_queue(args: argparse.Namespace) -> int:
 def _cmd_enrich_snapshot(args: argparse.Namespace) -> int:
     workspace = _resolve_workspace(args)
     try:
-        snapshot_payload = load_snapshot_document(Path(args.snapshot).expanduser())
-        review_payload = load_url_review_document(Path(args.reviews).expanduser())
-        enriched_document = build_enriched_snapshot_document(snapshot_payload, review_payload)
+        snapshot_payload = load_snapshot_document(
+            Path(args.snapshot).expanduser())
+        review_payload = load_url_review_document(
+            Path(args.reviews).expanduser())
+        enriched_document = build_enriched_snapshot_document(
+            snapshot_payload, review_payload)
     except (FileNotFoundError, json.JSONDecodeError, ValueError) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     destination = _resolve_destination(
         args.out,
-        workspace / "data" / "snapshots" / f"enriched_snapshot_{_timestamp()}.json",
+        workspace / "data" / "snapshots" /
+        f"enriched_snapshot_{_timestamp()}.json",
     )
     write_enriched_snapshot_document(enriched_document, destination)
     print(destination)
@@ -338,7 +347,8 @@ def _cmd_plan_ai(args: argparse.Namespace) -> int:
             rules_path=Path(args.rules).expanduser() if args.rules else None,
             workspace=workspace,
         )
-        snapshot_payload = load_snapshot_document(Path(args.snapshot).expanduser())
+        snapshot_payload = load_snapshot_document(
+            Path(args.snapshot).expanduser())
         plan = plan_with_openai(
             snapshot_document=snapshot_payload,
             rules=rules,

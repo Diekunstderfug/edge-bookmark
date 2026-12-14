@@ -102,8 +102,10 @@ def _attach_action_evidence(
     bookmark = bookmark_index.get(action.bookmark_locator.id)
 
     if bookmark:
-        evidence.setdefault("review_status", str(bookmark.get("review_status", "missing")))
-        evidence.setdefault("review_method", str(bookmark.get("review_method", "")))
+        evidence.setdefault("review_status", str(
+            bookmark.get("review_status", "missing")))
+        evidence.setdefault("review_method", str(
+            bookmark.get("review_method", "")))
         evidence.setdefault(
             "summary",
             str(

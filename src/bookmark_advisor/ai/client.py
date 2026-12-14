@@ -68,11 +68,13 @@ def _build_configured_openai_client(
         "timeout": 120,
     }
 
-    normalized_base_url = _normalize_openai_base_url(base_url or os.getenv("OPENAI_BASE_URL"))
+    normalized_base_url = _normalize_openai_base_url(
+        base_url or os.getenv("OPENAI_BASE_URL"))
     if normalized_base_url:
         client_kwargs["base_url"] = normalized_base_url
 
-    organization = os.getenv("OPENAI_ORGANIZATION") or os.getenv("OPENAI_ORG_ID")
+    organization = os.getenv(
+        "OPENAI_ORGANIZATION") or os.getenv("OPENAI_ORG_ID")
     project = os.getenv("OPENAI_PROJECT")
     if organization:
         client_kwargs["organization"] = organization
@@ -86,7 +88,8 @@ def _resolve_api_style(value: str) -> str:
     normalized = value.strip().lower().replace("-", "_")
     if normalized not in SUPPORTED_API_STYLES:
         supported = ", ".join(sorted(SUPPORTED_API_STYLES))
-        raise AIPlannerError(f"unsupported OPENAI_API_STYLE '{value}'. Expected one of: {supported}")
+        raise AIPlannerError(
+            f"unsupported OPENAI_API_STYLE '{value}'. Expected one of: {supported}")
     return normalized
 
 
@@ -148,7 +151,8 @@ def _request_semantic_plan(
             return text, request_style, response_format
         except Exception as exc:  # pragma: no cover - exercised via unit tests with fakes
             if _is_compatibility_fallback_error(exc):
-                fallback_errors.append(f"{request_style}/{response_format}: {_format_openai_exception(exc)}")
+                fallback_errors.append(
+                    f"{request_style}/{response_format}: {_format_openai_exception(exc)}")
                 last_exc = exc
                 continue
             raise AIPlannerError(_format_openai_exception(exc)) from exc
@@ -159,7 +163,8 @@ def _request_semantic_plan(
             "OpenAI-compatible request failed after exhausting compatibility fallbacks: "
             f"{details}"
         ) from last_exc
-    raise AIPlannerError("OpenAI-compatible request failed before any request attempt was made")
+    raise AIPlannerError(
+        "OpenAI-compatible request failed before any request attempt was made")
 
 
 def _request_attempts(api_style: str) -> list[tuple[str, str]]:
@@ -231,7 +236,8 @@ def _request_with_chat_completions(
         ],
     }
     if response_format != "plain_json":
-        payload["response_format"] = _chat_completions_format_payload(response_format)
+        payload["response_format"] = _chat_completions_format_payload(
+            response_format)
     response = client.chat.completions.create(**payload)
     return _extract_chat_completion_text(response)
 
@@ -280,7 +286,8 @@ def _extract_chat_completion_text(response: Any) -> str:
     payload = _coerce_mapping(response)
     choices = payload.get("choices", [])
     if not choices:
-        raise AIPlannerError("OpenAI chat completion response did not include choices")
+        raise AIPlannerError(
+            "OpenAI chat completion response did not include choices")
 
     message = choices[0].get("message", {})
     content = message.get("content", "")
@@ -293,7 +300,8 @@ def _extract_chat_completion_text(response: Any) -> str:
                 text_parts.append(str(item["text"]))
         if text_parts:
             return "".join(text_parts)
-    raise AIPlannerError("OpenAI chat completion response did not include message content")
+    raise AIPlannerError(
+        "OpenAI chat completion response did not include message content")
 
 
 def _coerce_mapping(value: Any) -> dict[str, Any]:

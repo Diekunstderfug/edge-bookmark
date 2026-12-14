@@ -12,7 +12,7 @@ AI-first Microsoft Edge bookmark organizer. The normal workflow is the Edge exte
    - **Model**: `gpt-5.4-mini` by default; fast compatible models work best
    - **API key**: saved as AES-GCM ciphertext in `chrome.storage.local`
 3. Return to **Organize**, optionally pick a focus folder, then click **Generate AI Plan**.
-4. Review actions one by one. Approve good moves, use **Edit note** to describe changes for a row, or leave uncertain items pending. Click **Revise Loaded Plan** to send your notes to AI.
+4. Review each action. For ordinary bookmark moves, **Change folder** selects another existing folder in scope and marks the move ready to execute without a model request. You can also use **Edit note** and **Revise Loaded Plan** to ask AI for changes. Both update the plan before you execute it.
 5. Click **Execute Reviewed Plan**. Execution happens in Edge via `chrome.bookmarks`, not by editing the bookmarks file.
 6. Use **Undo Last Execution** if the latest batch needs to be reversed.
 7. Click **Generate New Plan for Remaining** to continue with unreviewed items.
@@ -20,6 +20,14 @@ AI-first Microsoft Edge bookmark organizer. The normal workflow is the Edge exte
 The popup follows your system's light or dark theme. Status messages stay visible across sections, and execution controls stay at the bottom while you review. Use Left/Right arrows or Home/End to switch tabs with the keyboard. Saved JSON plans can be loaded under **Already have a plan? Import it**.
 
 The extension has no build step and no SDK dependency. It uses raw `fetch` and speaks three protocol families: OpenAI-compatible (Responses / Chat Completions / Completions), Anthropic Messages, and Gemini generateContent. In `auto` mode it tries `chat_json_object → chat_json_schema → chat_plain_json → completions_plain_json → responses_json_schema` on generic hosts, and puts the native protocol first when the base URL is on `api.anthropic.com` or `generativelanguage.googleapis.com`. Providers that reject a `response_format` or endpoint shape (HTTP 400/404/405/415/422) fall through to the next format instead of failing the run.
+
+### Caching and retries
+
+Generation can reuse validated results for 15 minutes in the current browser session, up to 64 batches. The preview shows how many batches were reused. Select **Skip the 15-minute cache for this run** to request fresh classifications. Revising an existing plan always calls the model.
+
+Cache keys distinguish endpoints, protocols, models, credentials, exact prompts and the bookmarks in the batch. Entries contain a request fingerprint, expiration, summary and model suggestions. The cache omits plaintext credentials and raw requests. Hits are rechecked against the current snapshot and rules. If a run fails, completed batches remain available when you retry. Changes to the folder catalog, history or instructions may affect multiple batches.
+
+Later batches prefer a format that worked earlier in the same job. Temporary network errors and rate limits get one delayed retry in the same format. When the provider requests more than 30 seconds of delay, the extension asks you to try later. Authentication failures stop the job. **Max retries** separately controls retries for invalid model output.
 
 ## Adjusting Settings
 
@@ -37,6 +45,8 @@ The popup has four sections. Each controls a different part of the workflow:
 - **Advanced connection settings** — endpoint mode (Auto fallback, Responses API, Chat Completions, Completions, Anthropic Messages, Gemini), request timeout, and retry count.
 
 **Strategy:**
+- **Classification history** is on by default. Each generation or revision request can include up to six relevant examples within 600 characters. Each example contains a short title, domain, current folder and an edit marker. Manual corrections take priority, with up to two different folders per domain. Current instructions and guardrails take precedence over examples.
+- History starts with successful moves after the update and follows the last 20 execution batches in the local undo log. Only in-scope bookmarks whose URLs and destination folders still match are eligible. Undone, failed, proposed, rule-forced and quarantined items are excluded. Turning history off omits examples from requests and keeps undo available.
 - **Planning style** — how aggressive the AI is: `balanced` (default, reasonable moves, uncertain items stay for review), `conservative` (only move high-confidence items), or `aggressive` (try to categorize everything, allow new folder creation).
 - **Root loose bookmark protection** — when **on** (default), bookmarks sitting directly under root folders (e.g. Favorites Bar, Other Favorites) are left in place. Switch to **off** if you want the AI to move them into subfolders.
 - **Max actions** — cap on how many actions the LLM proposes in one request (1–80, default 40). Lower values finish faster; higher values cover more bookmarks per run.
@@ -60,7 +70,7 @@ The popup has four sections. Each controls a different part of the workflow:
 | Locator checks | Bookmark/folder IDs are re-read before mutation |
 | Background jobs | Offscreen keepalive pings, `chrome.alarms`, hard cancel, startup recovery, and execution checkpoints |
 
-Large folders are split into 50-bookmark prompt parts with concurrency 3, then merged and deduplicated. Ordinary generation currently caps a non-batched request to 12 high-value actions; revision returns only changed rows and preserves unchanged actions locally.
+Large folders use batches of 50 bookmarks, up to three at a time. Each batch gets its own examples and asks for at most the smaller of the configured action limit and the batch size. Revisions return only changed rows and preserve unchanged actions locally. Conflicting model suggestions for the same bookmark go to review. Ordinary AI moves to missing folders need confirmation unless the plan also approves creating the folder.
 
 ## CLI Tools
 

@@ -6,7 +6,6 @@
 
 const STRINGS = {
   en: {
-    app_tagline: "A little order for your everyday browsing.",
     label_sections: "Bookmark Advisor sections",
     label_optional: "Optional",
     label_model: "Model",
@@ -14,8 +13,16 @@ const STRINGS = {
     hint_import_plan: "Choose a saved plan in JSON format.",
     hint_planning: "Choose a folder and tell AI what you have in mind.",
     hint_scope: "Start with one folder for an easier review.",
+    refresh_cache: "Skip the 15-minute cache for this run",
+    cache_summary: "Reused {hits} of {parts} batches. All suggestions were checked again.",
+    execution_unchanged: "{n} needed no change.",
     hint_ai_service: "Connect your provider to start planning.",
     hint_strategy: "Make the plan fit the way you browse. Changes save automatically.",
+    label_history: "Classification history",
+    opt_history_yes: "Use recent examples",
+    opt_history_no: "Off",
+    hint_history: "Each request can include up to 6 past moves in scope. Examples use short titles, domains and folders, with priority for your edits.",
+    unknown_destination: "This folder was not found. Approving the move may create it.",
     hint_diagnostics: "Choose your language or export a bookmark backup.",
     hint_timeout_max: "Up to 300 seconds per request.",
     empty_preview_title: "Your plan starts here",
@@ -24,6 +31,10 @@ const STRINGS = {
     empty_plan_hint: "Try another folder or adjust your notes to generate a new plan.",
     btn_setup_ai: "Set up AI service →",
     btn_action_edit: "Edit note",
+    btn_destination: "Change folder",
+    no_destination: "No other folders in scope",
+    edited_destination: "Folder edited",
+    original_reason: "Original suggestion:",
     opt_auto_fallback: "Auto fallback",
     tab_organize: "Organize",
     tab_ai_service: "AI Service",
@@ -149,9 +160,37 @@ const STRINGS = {
     execution_failures: "Execution complete with {n} failures.",
     execution_succeeded: "Succeeded:",
     execution_failed: "Failed:",
+    execution_sorted: "Sorted {n} folder(s).",
+    error_job_failed: "Background job failed.",
+    label_folder_depth: "Folder depth",
+    opt_depth_flat: "Flat (1–2 levels) — prefer broad folders, merge sparse ones",
+    opt_depth_balanced: "Balanced (2–3 levels) — require multiple bookmarks for new subfolders",
+    opt_depth_deep: "Deep (3+ levels) — allow fine-grained nested categories",
+    hint_folder_depth: "Controls how deep new subfolders can go and prevents single-bookmark folders.",
+    label_auto_dedup: "Local duplicate detection",
+    opt_dedup_no: "AI only — let AI suggest duplicates",
+    opt_dedup_yes: "Auto scan — detect exact duplicate URLs locally (0 tokens)",
+    hint_auto_dedup: "Detects exact duplicate URLs across batches locally and moves extras to _Quarantine.",
+    placeholder_api_key: "sk-..., sk-or-..., provider key",
+    opt_style_responses: "Responses API",
+    opt_style_chat: "Chat Completions",
+    opt_style_completions: "Completions",
+    opt_style_anthropic: "Anthropic Messages",
+    opt_style_gemini: "Gemini",
+    endpoint_preview_exact: "Will call exact {kind} endpoint: {base}.",
+    endpoint_preview_single: "Will call {url}.",
+    endpoint_preview_auto: "Will try {base}/chat/completions, then {base}/completions, then {base}/responses.",
+    btn_group_agree_all: "Agree all",
+    btn_group_reject_all: "Reject all",
+    btn_group_unreject_all: "Restore all",
+    filter_placeholder: "Filter bookmarks, domains, or folders...",
+    filter_no_matches_title: "No matching suggestions",
+    filter_no_matches_hint: "Clear or adjust the filter text to see all actions.",
+    confidence_tooltip: "{label} ({score})",
+    depth_limit_blocked: "Blocked by folder depth limit.",
+    sparse_folder_blocked: "New folder has too few bookmarks.",
   },
   zh: {
-    app_tagline: "书签井然有序，浏览更轻松。",
     label_sections: "书签助手功能区域",
     label_optional: "可选",
     label_model: "模型名称",
@@ -159,8 +198,16 @@ const STRINGS = {
     hint_import_plan: "选择之前保存的 JSON 计划文件。",
     hint_planning: "选好范围，告诉 AI 你想怎么整理。",
     hint_scope: "建议先从一个文件夹开始，方便逐条检查。",
+    refresh_cache: "本次跳过 15 分钟缓存，重新请求 AI",
+    cache_summary: "已复用 {hits}/{parts} 批分类结果，全部建议已重新校验。",
+    execution_unchanged: "另有 {n} 项无需变更。",
     hint_ai_service: "连接你使用的模型服务，即可开始生成计划。",
     hint_strategy: "按你的习惯整理，修改后会自动保存。",
+    label_history: "分类历史",
+    opt_history_yes: "参考最近的分类",
+    opt_history_no: "关闭",
+    hint_history: "每次请求最多给模型 6 条范围内已执行的分类示例，包含简短标题、域名和目录，优先参考你手动改过的分类。",
+    unknown_destination: "未找到该目录，同意移动后可能会新建目录。",
     hint_diagnostics: "切换界面语言，或导出一份书签备份。",
     hint_timeout_max: "每次请求最长等待 300 秒。",
     empty_preview_title: "先生成一份整理计划",
@@ -169,6 +216,10 @@ const STRINGS = {
     empty_plan_hint: "可以换一个文件夹，或补充整理要求后重新生成。",
     btn_setup_ai: "设置 AI 服务 →",
     btn_action_edit: "修改建议",
+    btn_destination: "改分类",
+    no_destination: "范围内没有其他可选目录",
+    edited_destination: "已手动改分类",
+    original_reason: "原建议依据",
     opt_auto_fallback: "自动选择可用模式",
     tab_organize: "\u6574\u7406",
     tab_ai_service: "AI \u670d\u52a1",
@@ -294,6 +345,35 @@ const STRINGS = {
     execution_failures: "\u6267\u884c\u5b8c\u6210\uff0c\u6709 {n} \u4e2a\u5931\u8d25\u3002",
     execution_succeeded: "\u6210\u529f:",
     execution_failed: "\u5931\u8d25:",
+    execution_sorted: "已按序重排 {n} 个文件夹。",
+    error_job_failed: "后台任务执行失败。",
+    label_folder_depth: "目录深浅策略",
+    opt_depth_flat: "扁平（1～2 层）— 优先归入大类，收敛稀疏目录",
+    opt_depth_balanced: "适中（2～3 层）— 新建子目录需包含多条书签",
+    opt_depth_deep: "精细多层（3+ 层）— 允许按子专题继续细分",
+    hint_folder_depth: "控制新建子目录的最大层级深度，避免产生仅含一两条书签的碎片目录。",
+    label_auto_dedup: "本地自动去重",
+    opt_dedup_no: "仅由 AI 识别 — 由模型按需提出去重建议",
+    opt_dedup_yes: "本地全量扫描 — 零 Token 跨批次识别重复网址",
+    hint_auto_dedup: "在本地按规范化网址跨批次扫描重复书签，自动归入 _Quarantine 隔离区，不消耗模型额度。",
+    placeholder_api_key: "sk-...、sk-or-... 或服务商密钥",
+    opt_style_responses: "Responses API",
+    opt_style_chat: "Chat Completions（对话补全）",
+    opt_style_completions: "Completions（文本补全）",
+    opt_style_anthropic: "Anthropic Messages（Claude）",
+    opt_style_gemini: "Gemini（Google）",
+    endpoint_preview_exact: "将直接请求 {kind} 端点：{base}。",
+    endpoint_preview_single: "将请求 {url}。",
+    endpoint_preview_auto: "将依次尝试 {base}/chat/completions、{base}/completions、{base}/responses。",
+    btn_group_agree_all: "整组同意",
+    btn_group_reject_all: "整组拒绝",
+    btn_group_unreject_all: "全部恢复",
+    filter_placeholder: "搜索书签标题、域名或目录...",
+    filter_no_matches_title: "没有匹配的建议",
+    filter_no_matches_hint: "清空或调整关键词以查看全部建议。",
+    confidence_tooltip: "{label}（{score}）",
+    depth_limit_blocked: "超出目录层级深度限制，已转入审查。",
+    sparse_folder_blocked: "新子目录书签数量不足，已转入审查。",
   },
 };
 
@@ -335,9 +415,86 @@ const STRINGS = {
       return currentLang;
     }
 
+    const ZH_EXACT_MAP = new Map([
+      ["Exporting current bookmarks...", "正在导出当前书签..."],
+      ["Creating offscreen document for LLM call...", "正在准备后台请求环境..."],
+      ["Calling LLM via offscreen document...", "正在调用 AI 模型..."],
+      ["Lint passed.", "建议校验通过。"],
+      ["Compiling activations...", "正在整理模型建议..."],
+      ["Compiling revision changes...", "正在合并计划修改..."],
+      ["Plan ready.", "计划已就绪。"],
+      ["AI plan generated and saved for popup restore.", "AI 整理计划已生成，请先检查再执行。"],
+      ["AI plan generated.", "AI 整理计划已生成，请先检查再执行。"],
+      ["AI plan revision saved for popup restore.", "AI 计划修改完成，请先检查再执行。"],
+      ["AI plan revision complete.", "AI 计划修改完成，请先检查再执行。"],
+      ["Starting plan execution...", "开始执行整理计划..."],
+      ["Execution report saved for popup restore.", "计划执行完成。"],
+      ["Execution complete.", "计划执行完成。"],
+      ["No undo log entries found.", "没有可撤销的操作记录。"],
+      ["Background job failed.", "后台任务执行失败。"],
+      ["API base URL must be a valid https:// URL.", "API 地址必须是有效的 https:// 链接。"],
+      ["API base URL must use https://.", "API 地址必须使用 https:// 协议。"],
+      ["Plan must be a JSON object.", "计划文件必须是 JSON 对象。"],
+      ["Plan must contain an actions array.", "计划文件必须包含 actions 数组。"],
+    ]);
+
+    const ZH_PATTERNS = [
+      [/^Snapshot: (\d+) bookmarks, (\d+) folders \((\d+)ms\)$/, "已导出快照：$1 条书签，$2 个文件夹（$3ms）"],
+      [/^Large folder detected: (\d+) bookmarks, split into (\d+) cached prompt parts\.$/, "检测到大型文件夹（$1 条书签），已拆分为 $2 批规划..."],
+      [/^Planning part (\d+)\/(\d+) \((\d+) bookmarks\)\.\.\.$/, "正在规划第 $1/$2 批（$3 条书签）..."],
+      [/^Merged (\d+) deduplicated activations from (\d+) parts\.$/, "已合并 $2 批结果，共 $1 条去重建议。"],
+      [/^Prompt size: ~(\d+) tokens \((\d+) chars\)$/, "请求规模：约 $1 tokens（$2 字符）"],
+      [/^Calling LLM endpoint \((.+)\) for (.+), pass (\d+)\/(\d+)\.\.\.$/, "正在调用接口（$1），第 $3/$4 轮..."],
+      [/^Temporary provider error \((.+)\)\. Retrying (.+) in (\d+)ms\.\.\.$/, "接口暂时异常（$1），将在 $3ms 后重试（$2）..."],
+      [/^Linting (\d+) activations \((\d+) chars\)\.\.\.$/, "正在校验 $1 条模型建议（$2 字符）..."],
+      [/^Lint failed \((\d+) issue\(s\)\)\. Retrying\.\.\.$/, "校验未通过（$1 处问题），正在重试..."],
+      [/^Dropped (\d+) activation\(s\) with unknown bookmark\/folder ids after retry\.$/, "重试后已丢弃 $1 条含无效 ID 的建议。"],
+      [/^Finalizing plan \((\d+) actions\)\.\.\.$/, "正在应用护栏规则（$1 项操作）..."],
+      [/^Executing action (\d+)\/(\d+)\.\.\.$/, "正在执行第 $1/$2 项操作..."],
+      [/^Sorting (\d+) folder\(s\)\.\.\.$/, "正在排序 $1 个文件夹..."],
+      [/^Invalid JSON at line (\d+), column (\d+): (.*)$/, "JSON 语法错误（第 $1 行，第 $2 列）：$3"],
+      [/^Invalid JSON: (.*)$/, "JSON 语法错误：$1"],
+      [/^Duplicate URL detected locally \(keep: (.+)\)$/, "本地检测到重复网址（保留：$1）"],
+      [/^Conflicting bookmark rules: (.+)$/, "书签强制规则冲突：$1"],
+    ];
+
+    const ZH_SUFFIX_REPLACEMENTS = [
+      ["[Blocked by protected root loose-bookmark rule.]", "[受顶层散书签保护规则拦截]"],
+      ["[Multiple folders share the destination path.]", "[存在多个同名目标目录，需手动确认]"],
+      ["[Conflicting decisions for the same bookmark.]", "[同一书签存在冲突建议]"],
+      ["[Internal URL skipped by fast review.]", "[浏览器内部链接已跳过]"],
+      ["[Bookmark is already in this folder.]", "[书签已位于该目录]"],
+      ["[The original bookmark is also marked for removal.]", "[原书签同时被标记删除，已拦截]"],
+      ["[LLM marked this item for review.]", "[AI 建议人工审查]"],
+      ["[Exceeds folder depth limit.]", "[超出目录层级深度限制]"],
+      ["[Too few bookmarks for a new subfolder.]", "[新建子目录书签数量不足]"],
+    ];
+
+    function localizeRuntimeText(text) {
+      if (typeof text !== "string" || !text || currentLang !== "zh") {
+        return text == null ? "" : String(text);
+      }
+      if (ZH_EXACT_MAP.has(text)) {
+        return ZH_EXACT_MAP.get(text);
+      }
+      for (const [pattern, replacement] of ZH_PATTERNS) {
+        if (pattern.test(text)) {
+          return text.replace(pattern, replacement);
+        }
+      }
+      let localized = text;
+      for (const [needle, replacement] of ZH_SUFFIX_REPLACEMENTS) {
+        if (localized.includes(needle)) {
+          localized = localized.split(needle).join(replacement);
+        }
+      }
+      return localized;
+    }
+
     return Object.freeze({
       applyLanguage,
       getLanguage,
+      localizeRuntimeText,
       strings: STRINGS,
       t,
     });

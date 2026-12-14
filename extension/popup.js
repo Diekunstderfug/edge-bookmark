@@ -41,10 +41,20 @@ let loadedPlan = null;
 let loadedSummary = null;
 let lastExecutionReport = null;
 let previewElementSequence = 0;
+let previewFilterQuery = "";
 const pendingReviseNotes = new Map();
+const destinationPaths = new Set();
+const categoryExpansion = new Map();
 
 function t(key) {
   return POPUP_I18N.t(key);
+}
+
+function localizeText(text) {
+  if (typeof POPUP_I18N.localizeRuntimeText === "function") {
+    return POPUP_I18N.localizeRuntimeText(text);
+  }
+  return text == null ? "" : String(text);
 }
 
 function applyLanguage(lang) {
@@ -79,10 +89,12 @@ const {
   actionReviewAgreed,
   actionTitle,
   actionTypeLabel,
+  canChangeDestination,
   categoryKeyForAction,
   confidenceClass,
   groupActionsByCategory,
   lastSegment,
+  revisionKey,
   shouldShowQuickAgreeAction,
   sortCategories,
 } = POPUP_PLAN_VIEW;
@@ -116,6 +128,9 @@ const executionBar = document.getElementById("execution-bar");
 const executeButton = document.getElementById("execute-btn");
 const exportSnapshotButton = document.getElementById("export-snapshot-btn");
 const generateAiButton = document.getElementById("generate-ai-btn");
+const refreshCacheInput = document.getElementById("refresh-cache");
+const cacheSummaryEl = document.getElementById("cache-summary");
+const previewFilterInput = document.getElementById("preview-filter");
 const reviseAiButton = document.getElementById("revise-ai-btn");
 const saveCredentialsButton = document.getElementById("save-credentials-btn");
 const forgetKeyButton = document.getElementById("forget-key-btn");
@@ -133,8 +148,11 @@ const aiServiceTab = document.getElementById("ai-service-tab");
 const strategyTab = document.getElementById("strategy-tab");
 const diagnosticsTab = document.getElementById("diagnostics-tab");
 const prefProtectRoot = document.getElementById("pref-protect-root");
+const prefHistory = document.getElementById("pref-classification-history");
 const prefSortOrder = document.getElementById("pref-sort-order");
 const prefPlanningStyle = document.getElementById("pref-planning-style");
+const prefFolderDepth = document.getElementById("pref-folder-depth");
+const prefAutoDedup = document.getElementById("pref-auto-dedup");
 const prefLang = document.getElementById("pref-lang");
 let restoringInputs = false;
 let cacheWriteInFlight = false;
@@ -176,7 +194,7 @@ fileInput.addEventListener("change", async (event) => {
     loadedSummary = null;
     lastExecutionReport = null;
     downloadReportButton.disabled = true;
-    renderError(error instanceof Error ? error.message : String(error));
+    renderError(localizeText(error instanceof Error ? error.message : String(error)));
     executeButton.disabled = true;
     reviseAiButton.disabled = true;
     chromeStorageRemove(LAST_PLAN_STORAGE_NAME);
@@ -188,7 +206,7 @@ saveCredentialsButton.addEventListener("click", async () => {
   try {
     settings = readLlmSettingsFromInputs();
   } catch (error) {
-    updateKeyStorageStatus(error instanceof Error ? error.message : String(error), "error");
+    updateKeyStorageStatus(localizeText(error instanceof Error ? error.message : String(error)), "error");
     return;
   }
   if (!settings.apiBaseUrl) {
@@ -304,7 +322,7 @@ generateAiButton.addEventListener("click", async () => {
     if (areaName !== "local") return;
     const progress = changes[PROGRESS_STORAGE_NAME];
     if (progress && progress.newValue) {
-      updateStatus(progress.newValue.message || t("status_job_running"), "");
+      updateStatus(localizeText(progress.newValue.message || t("status_job_running")), "");
     }
   }
   chrome.storage.onChanged.addListener(onStorageChange);
@@ -327,12 +345,14 @@ generateAiButton.addEventListener("click", async () => {
         maxRetries: parseInt(maxRetriesInput.value, 10),
         focusPath: focusPathInput.value,
         userInstruction: userInstructionInput.value.trim(),
+        refreshCache: refreshCacheInput.checked === true,
         preferences: readPreferences(),
       },
     });
     if (response && response.error) {
       throw new Error(response.error);
     }
+    refreshCacheInput.checked = false;
     updateStatus(t("status_planning_background"), "");
   } catch (error) {
     hideSpinner();
@@ -360,11 +380,10 @@ reviseAiButton.addEventListener("click", async () => {
   const rejectedNotes = [];
   for (const action of loadedPlan.actions || []) {
     if (String(action.status || "").trim() === "rejected") {
-      const title = actionTitle(action);
       const reason = action.details && action.details.rejection_reason
         ? ` (reason: ${action.details.rejection_reason})`
         : "";
-      rejectedNotes.push(`- "${title}"${reason}`);
+      rejectedNotes.push(`- [${revisionKey(action)}]${reason}`);
     }
   }
   const parts = [];
@@ -421,7 +440,7 @@ reviseAiButton.addEventListener("click", async () => {
     if (areaName !== "local") return;
     const progress = changes[PROGRESS_STORAGE_NAME];
     if (progress && progress.newValue) {
-      updateStatus(progress.newValue.message || t("status_job_running"), "");
+      updateStatus(localizeText(progress.newValue.message || t("status_job_running")), "");
     }
   }
   chrome.storage.onChanged.addListener(onStorageChange);
@@ -478,7 +497,7 @@ executeButton.addEventListener("click", async () => {
     if (areaName !== "local") return;
     const progress = changes[PROGRESS_STORAGE_NAME];
     if (progress && progress.newValue) {
-      updateStatus(progress.newValue.message || t("status_job_running"), "");
+      updateStatus(localizeText(progress.newValue.message || t("status_job_running")), "");
     }
   }
   chrome.storage.onChanged.addListener(onStorageChange);
@@ -487,6 +506,7 @@ executeButton.addEventListener("click", async () => {
     await startBackgroundJobAndRender(POPUP_JOB_TYPES.APPLY_REVIEWED_PLAN, {
       plan: loadedPlan,
       focusPath: document.getElementById("focus-path").value,
+      sortOrder: prefSortOrder ? prefSortOrder.value : "none",
     });
     updateStatus(t("status_execution_background"), "");
   } catch (error) {
@@ -514,7 +534,7 @@ undoButton.addEventListener("click", async () => {
       updateStatus(t("status_undone").replace("{count}", response.count), "ok");
       undoButton.disabled = !response.hasMore;
     } else {
-      updateStatus(response.reason || t("status_nothing_to_undo"), "");
+      updateStatus(localizeText(response.reason) || t("status_nothing_to_undo"), "");
     }
   } catch (error) {
     renderError(error instanceof Error ? error.message : String(error));
@@ -814,18 +834,23 @@ async function loadFolderList() {
 
 function populateFolderDropdown(folders) {
   const current = focusPathInput.value || _pendingFocusPath;
+  destinationPaths.clear();
+  const ambiguousPaths = new Set();
   focusPathInput.innerHTML = "";
   const allOption = document.createElement("option");
   allOption.value = "";
   allOption.textContent = t("opt_all_bookmarks");
   focusPathInput.appendChild(allOption);
   for (const folder of folders) {
+    if (destinationPaths.has(folder.path)) ambiguousPaths.add(folder.path);
+    destinationPaths.add(folder.path);
     const option = document.createElement("option");
     option.value = folder.path;
     const indent = "\u00A0\u00A0".repeat(Math.min(folder.depth || 0, 6));
     option.textContent = indent + folder.path;
     focusPathInput.appendChild(option);
   }
+  for (const path of ambiguousPaths) destinationPaths.delete(path);
   if (current && !folders.some((f) => f.path === current)) {
     const option = document.createElement("option");
     option.value = current;
@@ -843,28 +868,55 @@ async function loadPreferences() {
 }
 
 function applyPreferences(prefs) {
+  prefHistory.value = prefs.classificationHistory || DEFAULT_PREFERENCES.classificationHistory;
   prefProtectRoot.value = prefs.protectRootLooseBookmarks || DEFAULT_PREFERENCES.protectRootLooseBookmarks;
   prefSortOrder.value = prefs.sortOrder || DEFAULT_PREFERENCES.sortOrder;
   prefPlanningStyle.value = prefs.planningStyle || DEFAULT_PREFERENCES.planningStyle;
+  if (prefFolderDepth) {
+    prefFolderDepth.value = prefs.folderDepth || DEFAULT_PREFERENCES.folderDepth;
+  }
+  if (prefAutoDedup) {
+    prefAutoDedup.value = prefs.autoDedup || DEFAULT_PREFERENCES.autoDedup;
+  }
   prefLang.value = prefs.lang || DEFAULT_PREFERENCES.lang;
 }
 
 function readPreferences() {
   return {
+    classificationHistory: prefHistory.value,
     protectRootLooseBookmarks: prefProtectRoot.value,
     sortOrder: prefSortOrder.value,
     planningStyle: prefPlanningStyle.value,
+    folderDepth: prefFolderDepth ? prefFolderDepth.value : DEFAULT_PREFERENCES.folderDepth,
+    autoDedup: prefAutoDedup ? prefAutoDedup.value : DEFAULT_PREFERENCES.autoDedup,
     lang: prefLang.value,
   };
 }
 
 function attachPreferenceHandlers() {
+  prefHistory.addEventListener("change", () => persistPreferencesNow());
   prefProtectRoot.addEventListener("change", () => persistPreferencesNow());
   prefSortOrder.addEventListener("change", () => persistPreferencesNow());
   prefPlanningStyle.addEventListener("change", () => persistPreferencesNow());
+  if (prefFolderDepth) {
+    prefFolderDepth.addEventListener("change", () => persistPreferencesNow());
+  }
+  if (prefAutoDedup) {
+    prefAutoDedup.addEventListener("change", () => persistPreferencesNow());
+  }
+  if (previewFilterInput) {
+    previewFilterInput.addEventListener("input", () => {
+      previewFilterQuery = String(previewFilterInput.value || "").trim();
+      if (loadedSummary && !lastExecutionReport && !isActiveJobRunning()) {
+        renderSummary(loadedSummary, { updateStatus: false });
+      }
+    });
+  }
   prefLang.addEventListener("change", () => {
     const showingSummaryStatus = loadedSummary && statusEl.textContent === summaryStatusMessage(loadedSummary);
     applyLanguage(prefLang.value);
+    updateEndpointPreview();
+    void refreshSavedKeyStatus();
     if (loadedSummary && !lastExecutionReport && !isActiveJobRunning()) {
       renderSummary(loadedSummary, { updateStatus: showingSummaryStatus });
     } else if (!loadedPlan && !activeBackgroundJob) {
@@ -940,17 +992,26 @@ function renderSummary(summary, options = {}) {
   errorCountEl.textContent = String(summary.errors.length);
   warningCountEl.textContent = String(summary.warnings.length);
   rejectedCountEl.textContent = String(rejectedCount);
+  for (const count of [executableCountEl, reviewCountEl, errorCountEl, warningCountEl, rejectedCountEl]) {
+    count.classList.toggle("is-zero", count.textContent === "0");
+  }
+  const planSummary = loadedPlan?.summary;
+  cacheSummaryEl.hidden = !(planSummary?.cache_hits > 0 && planSummary.planning_parts);
+  cacheSummaryEl.textContent = cacheSummaryEl.hidden ? "" : t("cache_summary")
+    .replace("{hits}", planSummary.cache_hits).replace("{parts}", planSummary.planning_parts);
 
   previewListEl.innerHTML = "";
   if (!summary.ok) {
+    if (previewFilterInput) previewFilterInput.hidden = true;
     const diagnostics = [
       ...summary.errors.map(BookmarkPlanLint.formatDiagnostic),
       ...summary.warnings.map(BookmarkPlanLint.formatDiagnostic),
     ];
     const list = document.createElement("ul");
+    list.className = "diagnostic-list";
     for (const item of diagnostics) {
       const li = document.createElement("li");
-      li.textContent = item;
+      li.textContent = localizeText(item);
       list.appendChild(li);
     }
     previewListEl.appendChild(list);
@@ -958,22 +1019,61 @@ function renderSummary(summary, options = {}) {
   }
 
   const allActions = [...summary.executableActions, ...summary.reviewActions];
+  if (previewFilterInput) {
+    previewFilterInput.hidden = allActions.length < 4;
+  }
   if (allActions.length === 0) {
     renderEmptyPreview("empty_plan_title", "empty_plan_hint");
     return;
   }
 
-  const categories = groupActionsByCategory(allActions);
+  const filterNeedle = previewFilterQuery.toLowerCase();
+  const visibleActions = filterNeedle
+    ? allActions.filter((action) => actionMatchesFilter(action, filterNeedle))
+    : allActions;
+  if (visibleActions.length === 0) {
+    renderEmptyPreview("filter_no_matches_title", "filter_no_matches_hint");
+    return;
+  }
+
+  const categories = groupActionsByCategory(visibleActions);
   const sortedCategories = sortCategories(categories);
+  const titleCounts = new Map();
+  for (const action of allActions) {
+    const title = actionTitle(action);
+    titleCounts.set(title, (titleCounts.get(title) || 0) + 1);
+  }
 
   const container = document.createElement("div");
   container.className = "category-list";
 
   for (const cat of sortedCategories) {
-    container.appendChild(buildCategoryElement(cat));
+    container.appendChild(buildCategoryElement(cat, titleCounts));
   }
 
   previewListEl.appendChild(container);
+}
+
+function extractDisplayDomain(url) {
+  if (!url) return "";
+  try {
+    return new URL(url).hostname.replace(/^www\./i, "");
+  } catch (_error) {
+    return "";
+  }
+}
+
+function actionMatchesFilter(action, needle) {
+  const haystack = [
+    actionTitle(action),
+    extractDisplayDomain(action.bookmark_locator?.url),
+    action.from_path,
+    action.to_path,
+    action.target_path,
+    action.to_name,
+    action.reason,
+  ].filter(Boolean).join(" ").toLowerCase();
+  return haystack.includes(needle);
 }
 
 function renderEmptyPreview(titleKey, hintKey) {
@@ -995,6 +1095,12 @@ function renderEmptyPreview(titleKey, hintKey) {
 
 function loadPlan(plan) {
   const summary = BookmarkPlanLint.lintPlan(plan);
+  if (plan !== loadedPlan) {
+    pendingReviseNotes.clear();
+    categoryExpansion.clear();
+    previewFilterQuery = "";
+    if (previewFilterInput) previewFilterInput.value = "";
+  }
   loadedPlan = plan;
   loadedSummary = summary;
   executionBar.hidden = false;
@@ -1023,6 +1129,7 @@ function approveAction(action) {
 }
 
 function rejectAction(action) {
+  pendingReviseNotes.delete(revisionKey(action));
   action.status = "rejected";
   saveLastPlan(loadedPlan);
   loadPlan(loadedPlan);
@@ -1037,7 +1144,38 @@ function unrejectAction(action) {
   loadPlan(loadedPlan);
 }
 
-function buildCategoryElement(category) {
+function approveCategoryActions(actions) {
+  for (const action of actions) {
+    action.status = "approved";
+    if (String(action.action_type || "") === "keep_for_review") {
+      action.details = { ...(action.details || {}), review_agreed: true };
+    }
+  }
+  saveLastPlan(loadedPlan);
+  loadPlan(loadedPlan);
+}
+
+function rejectCategoryActions(actions) {
+  for (const action of actions) {
+    pendingReviseNotes.delete(revisionKey(action));
+    action.status = "rejected";
+  }
+  saveLastPlan(loadedPlan);
+  loadPlan(loadedPlan);
+}
+
+function unrejectCategoryActions(actions) {
+  for (const action of actions) {
+    action.status = "proposed";
+    if (action.details) {
+      delete action.details.rejection_reason;
+    }
+  }
+  saveLastPlan(loadedPlan);
+  loadPlan(loadedPlan);
+}
+
+function buildCategoryElement(category, titleCounts) {
   const isReviewCategory = category.key === REVIEW_CATEGORY_KEY;
   const isRejectedCategory = category.key === REJECTED_CATEGORY_KEY;
   let displayName, subtitle;
@@ -1054,7 +1192,8 @@ function buildCategoryElement(category) {
   const actionCount = category.actions.length;
 
   const group = document.createElement("div");
-  group.className = "category-group";
+  group.className = "category-group" +
+    (isReviewCategory ? " is-review" : isRejectedCategory ? " is-rejected" : "");
 
   const header = document.createElement("button");
   header.type = "button";
@@ -1092,30 +1231,131 @@ function buildCategoryElement(category) {
 
   header.setAttribute("aria-controls", details.id);
 
-  for (const action of category.actions) {
-    details.appendChild(buildActionItem(action, isReviewCategory));
+  function showDetails(expanded) {
+    if (expanded && !details.children.length) {
+      for (const action of category.actions) {
+        details.appendChild(buildActionItem(action, isReviewCategory, titleCounts.get(actionTitle(action)) > 1));
+      }
+    }
+    details.classList.toggle("open", expanded);
+    header.classList.toggle("expanded", expanded);
+    header.setAttribute("aria-expanded", String(expanded));
   }
 
   header.addEventListener("click", () => {
-    const expanded = details.classList.toggle("open");
-    header.classList.toggle("expanded", expanded);
-    header.setAttribute("aria-expanded", String(expanded));
+    const expanded = !details.classList.contains("open");
+    categoryExpansion.set(category.key, expanded);
+    showDetails(expanded);
   });
+  showDetails(categoryExpansion.get(category.key) ?? (actionCount <= 3));
 
-  if (actionCount <= 3) {
-    details.classList.add("open");
-    header.classList.add("expanded");
-    header.setAttribute("aria-expanded", "true");
+  const bulkBar = document.createElement("div");
+  bulkBar.className = "category-bulk";
+  if (isReviewCategory) {
+    const agreeAllBtn = document.createElement("button");
+    agreeAllBtn.type = "button";
+    agreeAllBtn.className = "bulk-agree";
+    agreeAllBtn.textContent = t("btn_group_agree_all");
+    agreeAllBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      approveCategoryActions(category.actions);
+    });
+    const rejectAllBtn = document.createElement("button");
+    rejectAllBtn.type = "button";
+    rejectAllBtn.className = "bulk-reject";
+    rejectAllBtn.textContent = t("btn_group_reject_all");
+    rejectAllBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      rejectCategoryActions(category.actions);
+    });
+    bulkBar.appendChild(agreeAllBtn);
+    bulkBar.appendChild(rejectAllBtn);
+  } else if (isRejectedCategory) {
+    const restoreAllBtn = document.createElement("button");
+    restoreAllBtn.type = "button";
+    restoreAllBtn.className = "bulk-unreject";
+    restoreAllBtn.textContent = t("btn_group_unreject_all");
+    restoreAllBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      unrejectCategoryActions(category.actions);
+    });
+    bulkBar.appendChild(restoreAllBtn);
+  } else {
+    const rejectAllBtn = document.createElement("button");
+    rejectAllBtn.type = "button";
+    rejectAllBtn.className = "bulk-reject";
+    rejectAllBtn.textContent = t("btn_group_reject_all");
+    rejectAllBtn.addEventListener("click", (event) => {
+      event.stopPropagation();
+      rejectCategoryActions(category.actions);
+    });
+    bulkBar.appendChild(rejectAllBtn);
   }
 
   group.appendChild(header);
   group.appendChild(details);
+  group.appendChild(bulkBar);
   return group;
 }
 
-function buildActionItem(action, isReviewCategory = false) {
+function buildDestinationPicker(action, title) {
+  const picker = document.createElement("select");
+  picker.className = "action-destination";
+  picker.setAttribute("aria-label", `${t("btn_destination")} · ${title}`);
+  const prompt = document.createElement("option");
+  prompt.value = "";
+  prompt.textContent = t("btn_destination");
+  picker.appendChild(prompt);
+
+  function allowed(path) {
+    const scope = focusPathInput.value;
+    return path && destinationPaths.has(path) && !path.split("/").includes("_Quarantine") &&
+      path !== action.from_path &&
+      path !== action.to_path && pathWithinScope(action.from_path, scope) &&
+      pathWithinScope(action.to_path, scope) && pathWithinScope(path, scope) &&
+      (prefProtectRoot.value === "no" || !/^\/[^/]+$/.test(action.from_path));
+  }
+
+  // Populate on demand so opening a large plan doesn't build folders × actions options.
+  function populate() {
+    if (picker.children.length > 1) return;
+    for (const path of destinationPaths) {
+      if (!allowed(path)) continue;
+      const option = document.createElement("option");
+      option.value = path;
+      option.textContent = path;
+      picker.appendChild(option);
+    }
+    prompt.textContent = t(picker.children.length === 1 ? "no_destination" : "btn_destination");
+  }
+  picker.addEventListener("pointerdown", populate);
+  picker.addEventListener("focus", populate);
+  picker.addEventListener("blur", () => {
+    picker.innerHTML = "";
+    prompt.textContent = t("btn_destination");
+    picker.appendChild(prompt);
+  });
+  picker.addEventListener("change", () => {
+    const target = picker.value;
+    if (isActiveJobRunning() || !loadedPlan?.actions.includes(action) ||
+        !canChangeDestination(action) || !allowed(target)) {
+      picker.value = "";
+      return;
+    }
+    action.to_path = target;
+    action.status = "edited";
+    action.details = { ...action.details, finalize_reason: "user-selected-destination" };
+    pendingReviseNotes.delete(revisionKey(action));
+    saveLastPlan(loadedPlan);
+    loadPlan(loadedPlan);
+  });
+  return picker;
+}
+
+function buildActionItem(action, isReviewCategory, duplicateTitle) {
   const type = String(action.action_type || "");
-  const title = actionTitle(action);
+  const bookmarkId = action.bookmark_locator?.id || action.bookmark_id;
+  const title = duplicateTitle && bookmarkId ? `${actionTitle(action)} · #${bookmarkId}` : actionTitle(action);
   const reason = String(action.reason || "");
   const confidence = Number(action.confidence);
   const fromPath = String(action.from_path || "");
@@ -1137,15 +1377,28 @@ function buildActionItem(action, isReviewCategory = false) {
 
   const typeLabel = document.createElement("span");
   typeLabel.className = "action-type-label" + (needsReview ? " review" : "");
-  typeLabel.textContent = actionTypeLabel(type);
+  const editedMove = type === "move_bookmark" && action.status === "edited";
+  typeLabel.textContent = editedMove ? t("edited_destination") : actionTypeLabel(type);
 
+  const confLevel = confidenceClass(confidence);
+  const confLabel = t("confidence_tooltip")
+    .replace("{label}", t(`confidence_${confLevel}`))
+    .replace("{score}", confidence.toFixed(2));
   const confDot = document.createElement("span");
-  confDot.className = "confidence-dot " + confidenceClass(confidence);
-  confDot.setAttribute("aria-label", `confidence: ${confidence.toFixed(2)}`);
-  confDot.title = `confidence: ${confidence.toFixed(2)}`;
+  confDot.className = "confidence-dot " + confLevel;
+  confDot.setAttribute("aria-label", confLabel);
+  confDot.title = confLabel;
 
   metaEl.appendChild(typeLabel);
-  metaEl.appendChild(confDot);
+  if (!editedMove) metaEl.appendChild(confDot);
+
+  const domain = extractDisplayDomain(action.bookmark_locator?.url);
+  if (domain) {
+    const domainEl = document.createElement("span");
+    domainEl.className = "action-domain";
+    domainEl.textContent = domain;
+    metaEl.appendChild(domainEl);
+  }
 
   if (fromPath && toPath && fromPath !== toPath) {
     const moveHint = document.createElement("span");
@@ -1161,6 +1414,8 @@ function buildActionItem(action, isReviewCategory = false) {
   controls.className = "action-controls";
   const reviseInputId = `action-note-${++previewElementSequence}`;
   let editBtn = null;
+
+  if (canChangeDestination(action)) controls.appendChild(buildDestinationPicker(action, title));
 
   if (shouldShowQuickAgreeAction(action, isReviewCategory)) {
     const isAgreed = actionReviewAgreed(action);
@@ -1220,15 +1475,23 @@ function buildActionItem(action, isReviewCategory = false) {
 
   const reasonEl = document.createElement("div");
   reasonEl.className = "action-reason";
-  reasonEl.textContent = reason;
+  const localizedReason = localizeText(reason);
+  reasonEl.textContent = editedMove ? `${t("original_reason")} ${localizedReason}` : localizedReason;
+  if (action.details?.finalize_reason === "unconfirmed-destination" && action.status === "blocked") {
+    reasonEl.textContent = `${t("unknown_destination")} ${localizedReason}`.trim();
+  } else if (action.details?.finalize_reason === "depth-limit-exceeded" && action.status === "blocked") {
+    reasonEl.textContent = `${t("depth_limit_blocked")} ${localizedReason}`.trim();
+  } else if (action.details?.finalize_reason === "sparse-new-folder" && action.status === "blocked") {
+    reasonEl.textContent = `${t("sparse_folder_blocked")} ${localizedReason}`.trim();
+  }
 
   item.appendChild(titleEl);
   item.appendChild(metaEl);
-  if (reason) {
+  if (reasonEl.textContent) {
     item.appendChild(reasonEl);
   }
 
-  const actionKey = action.action_id || `${type}-${title}`;
+  const actionKey = revisionKey(action);
   const savedNote = pendingReviseNotes.get(actionKey) || "";
 
   const reviseInput = document.createElement("input");
@@ -1236,7 +1499,7 @@ function buildActionItem(action, isReviewCategory = false) {
   reviseInput.type = "text";
   reviseInput.className = "action-revise-input";
   reviseInput.placeholder = t("placeholder_action_revise");
-  reviseInput.setAttribute("aria-label", t("placeholder_action_revise"));
+  reviseInput.setAttribute("aria-label", `${t("placeholder_action_revise")} · ${title}`);
   if (savedNote) {
     reviseInput.value = savedNote;
     reviseInput.classList.add("open", "has-note");
@@ -1321,30 +1584,51 @@ function renderExecutionResult(report) {
   const succeeded = report.succeeded || [];
   lastExecutionReport = report;
   downloadReportButton.disabled = false;
-  undoButton.disabled = succeeded.length === 0;
+  const unchanged = succeeded.filter(row => row.unchanged).length;
+  undoButton.disabled = succeeded.length === unchanged && !(report.sorted_folders > 0);
+  cacheSummaryEl.hidden = true;
+  if (previewFilterInput) previewFilterInput.hidden = true;
   saveLastReport(report);
   statusEl.className = failures.length === 0 ? "ok" : "error";
   statusEl.textContent =
     failures.length === 0
-      ? t("execution_applied").replace("{n}", succeeded.length)
+      ? t("execution_applied").replace("{n}", succeeded.length - unchanged)
       : t("execution_failures").replace("{n}", failures.length);
+  if (unchanged) statusEl.textContent += " " + t("execution_unchanged").replace("{n}", unchanged);
+  if (report.sorted_folders > 0) {
+    statusEl.textContent += " " + t("execution_sorted").replace("{n}", report.sorted_folders);
+  }
 
   const hasRemaining = loadedPlan && (loadedPlan.actions || []).some(
-    (a) => actionDisplayStatus(a) === "pending" || actionDisplayStatus(a) === "review",
+    (a) => ["pending", "review", "blocked"].includes(actionDisplayStatus(a)),
   );
   continueButton.hidden = !hasRemaining;
 
   previewListEl.innerHTML = "";
   const list = document.createElement("ul");
-  const items = [
-    `${t("execution_succeeded")} ${succeeded.length}`,
-    `${t("execution_failed")} ${failures.length}`,
-    ...succeeded.filter((s) => s.target).map((s) => `${s.actionId || s.actionType}: ${s.target}`),
-    ...failures.map((failure) => `${failure.actionId || failure.actionType}: ${failure.error}`),
+  list.className = "report-list";
+  const rows = [
+    {
+      text: `${t("execution_succeeded")} ${succeeded.length}`,
+      className: succeeded.length > 0 ? "report-summary-ok" : "report-summary-zero",
+    },
+    {
+      text: `${t("execution_failed")} ${failures.length}`,
+      className: failures.length > 0 ? "report-summary-fail" : "report-summary-zero",
+    },
+    ...succeeded.filter((s) => s.target).map((s) => ({
+      text: `${s.actionId || s.actionType}: ${s.target}`,
+      className: "",
+    })),
+    ...failures.map((failure) => ({
+      text: `${failure.actionId || failure.actionType}: ${failure.error}`,
+      className: "report-summary-fail",
+    })),
   ];
-  for (const item of items) {
+  for (const row of rows) {
     const li = document.createElement("li");
-    li.textContent = item;
+    if (row.className) li.className = row.className;
+    li.textContent = row.text;
     list.appendChild(li);
   }
   previewListEl.appendChild(list);
@@ -1353,6 +1637,7 @@ function renderExecutionResult(report) {
 function renderError(message) {
   updateStatus(message, "error");
   if (!loadedPlan) {
+    cacheSummaryEl.hidden = true;
     statsEl.hidden = true;
     executionBar.hidden = !lastExecutionReport;
     renderEmptyPreview("empty_preview_title", "empty_preview_hint");
@@ -1375,6 +1660,21 @@ function handleBackgroundJobStorageChange(changes, areaName) {
   return POPUP_JOB_STATE.handleStorageChange(changes, areaName);
 }
 
+// The stored job only contains a summary. Read its saved plan/report once,
+// even if the popup stayed open throughout the request.
+async function displayCompletedJob(job) {
+  const previousPlan = loadedPlan;
+  const key = job.result_summary.type === "plan" ? LAST_PLAN_STORAGE_NAME : LAST_REPORT_STORAGE_NAME;
+  try {
+    const saved = await chromeStorageGet(key);
+    if (activeBackgroundJob !== job || previousPlan !== loadedPlan) return;
+    const result = key === LAST_PLAN_STORAGE_NAME ? { reviewed_plan: saved?.plan } : saved;
+    handleJobRecord({ ...job, result: result || {} });
+  } catch (error) {
+    if (activeBackgroundJob === job) renderError(error.message || String(error));
+  }
+}
+
 function handleJobRecord(job) {
   activeBackgroundJob = job || null;
   POPUP_JOB_STATE.observe(job);
@@ -1389,7 +1689,7 @@ function handleJobRecord(job) {
     executeButton.disabled = true;
     cancelJobButton.hidden = false;
     showSpinner();
-    let statusText = job.progress || t("status_job_running");
+    let statusText = job.progress ? localizeText(job.progress) : t("status_job_running");
     if (job.stage) {
       const stageLabel = {
         export: t("stage_export"),
@@ -1408,17 +1708,21 @@ function handleJobRecord(job) {
     cancelJobButton.hidden = true;
     generateAiButton.disabled = false;
     reviseAiButton.disabled = !loadedPlan;
+    if (!job.result && job.result_summary) {
+      void displayCompletedJob(job);
+      return;
+    }
     const result = job.result || {};
     if (result.reviewed_plan) {
       loadPlan(result.reviewed_plan);
-      updateStatus(job.progress || t("status_plan_saved"), "ok");
+      updateStatus(job.progress ? localizeText(job.progress) : t("status_plan_saved"), "ok");
       return;
     }
     if (Array.isArray(result.succeeded) || Array.isArray(result.failures)) {
       renderExecutionResult(result);
       return;
     }
-    updateStatus(job.progress || t("status_background_completed"), "ok");
+    updateStatus(job.progress ? localizeText(job.progress) : t("status_background_completed"), "ok");
     return;
   }
   if (job.status === POPUP_JOB_STATUSES.FAILED) {
@@ -1429,7 +1733,11 @@ function handleJobRecord(job) {
     generateAiButton.disabled = false;
     reviseAiButton.disabled = !loadedPlan;
     executeButton.disabled = !loadedSummary || !loadedSummary.ok || loadedSummary.executableActions.length === 0;
-    renderError(cancelledByUser ? t("error_cancelled_by_user") : job.error || job.progress || "Background job failed.");
+    renderError(
+      cancelledByUser
+        ? t("error_cancelled_by_user")
+        : localizeText(job.error || job.progress) || t("error_job_failed"),
+    );
   }
 }
 
@@ -1585,23 +1893,25 @@ function updateEndpointPreview() {
     const exactEndpoint = coreEndpointKind(baseUrl);
     const apiStyle = normalizeApiStyle(apiStyleInput.value);
     if (exactEndpoint) {
-      endpointPreviewEl.textContent = `Will call exact ${exactEndpoint} endpoint: ${baseUrl}.`;
+      endpointPreviewEl.textContent = t("endpoint_preview_exact")
+        .replace("{kind}", exactEndpoint)
+        .replace("{base}", baseUrl);
     } else if (apiStyle === "responses") {
-      endpointPreviewEl.textContent = `Will call ${baseUrl}/responses.`;
+      endpointPreviewEl.textContent = t("endpoint_preview_single").replace("{url}", `${baseUrl}/responses`);
     } else if (apiStyle === "chat_completions") {
-      endpointPreviewEl.textContent = `Will call ${baseUrl}/chat/completions.`;
+      endpointPreviewEl.textContent = t("endpoint_preview_single").replace("{url}", `${baseUrl}/chat/completions`);
     } else if (apiStyle === "completions") {
-      endpointPreviewEl.textContent = `Will call ${baseUrl}/completions.`;
+      endpointPreviewEl.textContent = t("endpoint_preview_single").replace("{url}", `${baseUrl}/completions`);
     } else if (apiStyle === "anthropic") {
-      endpointPreviewEl.textContent = `Will call ${baseUrl}/messages.`;
+      endpointPreviewEl.textContent = t("endpoint_preview_single").replace("{url}", `${baseUrl}/messages`);
     } else if (apiStyle === "gemini") {
-      endpointPreviewEl.textContent = `Will call ${baseUrl}/models/<model>:generateContent.`;
+      endpointPreviewEl.textContent = t("endpoint_preview_single").replace("{url}", `${baseUrl}/models/<model>:generateContent`);
     } else {
-      endpointPreviewEl.textContent = `Will try ${baseUrl}/chat/completions, then ${baseUrl}/completions, then ${baseUrl}/responses.`;
+      endpointPreviewEl.textContent = t("endpoint_preview_auto").replaceAll("{base}", baseUrl);
     }
   } catch (error) {
     endpointPreviewEl.className = "hint error";
-    endpointPreviewEl.textContent = error instanceof Error ? error.message : String(error);
+    endpointPreviewEl.textContent = localizeText(error instanceof Error ? error.message : String(error));
   }
 }
 

@@ -176,6 +176,25 @@ class ExtensionOffscreenClientTest(unittest.TestCase):
         # 默认 auto 风格（5 端点回退）下单路径预算远超 stale 上限，应被截断而非缩水。
         self.assertEqual(result["defaultBudget"], stale_ms - 60 * 1000)
 
+    def test_deadline_accounts_for_in_scope_waves_not_unrelated_bookmarks(self):
+        result = self._node_eval("""
+            const client = BookmarkAdvisor.Background.OffscreenClient.create({
+              chrome: {runtime:{}}, storage:{get:async()=>null, remove:async()=>{}},
+              deadlineGraceMs:0,
+            });
+            const opts = {apiStyle:'completions', requestTimeoutMs:30000, maxRetries:0,
+              snapshot:{bookmarks:Array.from({length:1000}, (_,i) => ({
+                folder_path:i<151 ? '/Work/AI' : '/Work/AI2',
+              }))}};
+            console.log(JSON.stringify([
+              client.hardTimeoutMs('generate',opts),
+              client.hardTimeoutMs('generate',{...opts,focusPath:'/Work/AI'}),
+              client.hardTimeoutMs('revise',{options:opts}),
+              client.hardTimeoutMs('generate',{...opts,snapshot:{},requestTimeoutMs:0}),
+            ]));
+        """)
+        self.assertEqual(result, [420000, 120000, 60000, 360000])
+
     def test_run_routes_only_matching_job_messages_and_removes_listener(self) -> None:
         result = self._node_eval(
             """

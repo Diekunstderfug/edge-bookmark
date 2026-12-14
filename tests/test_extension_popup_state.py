@@ -139,7 +139,8 @@ class ExtensionPopupStateTest(unittest.TestCase):
           'organize-tab-btn', 'ai-service-tab-btn', 'strategy-tab-btn',
           'diagnostics-tab-btn', 'organize-tab', 'ai-service-tab', 'strategy-tab',
           'diagnostics-tab', 'pref-protect-root', 'pref-sort-order',
-          'pref-planning-style', 'pref-lang', 'cancel-job-btn'
+          'pref-planning-style', 'pref-folder-depth', 'pref-auto-dedup',
+          'pref-classification-history', 'pref-lang', 'cancel-job-btn', 'preview-filter'
         ];
         ids.forEach(element);
         element('api-base-url').value = 'https://api.openai.com/v1';
@@ -233,6 +234,118 @@ class ExtensionPopupStateTest(unittest.TestCase):
         require(actionConstantsPath);
         require(popupPath);
         """
+
+    def test_folder_change_is_local_scoped_and_notes_distinguish_identical_titles(self):
+        script = self._popup_prefix(lang="zh", active_job=None) + """
+        require('./extension/plan_lint.js');
+        const paths = ['/Work', '/Work/Inbox', '/Work/AI', '/Work/ML', '/Work/Other',
+                       '/Work/Other', '/Work2/ML'];
+        const requests = [];
+        chrome.runtime.sendMessage = (payload, callback) => {
+          if (payload.type === 'list-folders') {
+            callback({folders: paths.map(path => ({path}))});
+          } else if (payload.type === 'get-active-job') callback({job: null});
+          else {
+            requests.push(payload);
+            callback({error: 'mock'});
+          }
+        };
+        function findAll(cls, node = element('preview-list')) {
+          return node.classList.contains(cls) ? [node] :
+            node.children.flatMap(child => findAll(cls, child));
+        }
+        (async () => {
+          const focus = element('focus-path');
+          await waitFor(() => focus.children.length > 1);
+          focus.value = '/Work';
+          const actions = ['approved', 'approved', 'blocked', 'rejected', 'approved', 'proposed']
+            .map((status, i) => ({
+              action_type: 'move_bookmark', status, confidence: 0.95, reason: 'AI',
+              bookmark_locator: { id: String(i + 1), title: 'Docs' },
+              from_path: '/Work/Inbox', to_path: '/Work/AI',
+              details: i === 4 ? {rule_override: 'forced-bookmark-relocation'} : {},
+            }));
+          await element('plan-file').listeners.change({
+            target: { files: [{ text: async () => JSON.stringify({ actions }) }] }
+          });
+          const pickers = findAll('action-destination');
+          const picker = pickers[0];
+          const initial = picker.children.length;
+          picker.listeners.focus();
+          const choices = picker.children.map(option => option.value);
+          const note = findAll('action-revise-input')[1];
+          note.value = 'Put into ML';
+          note.blur();
+          const saved = () => storage.bookmarkAdvisorLastPlan.plan.actions;
+          for (const target of ['/Work2/ML', '/Work/Missing', '/Work/Other']) {
+            picker.value = target;
+            picker.listeners.change();
+          }
+          const before = saved()[0].to_path;
+          picker.value = '/Work/ML';
+          picker.listeners.change();
+          const localCalls = requests.length;
+          const notes = findAll('action-revise-input').filter(input => input.value).length;
+          element('api-key').value = 'test-key';
+          await element('revise-ai-btn').listeners.click();
+          console.log(JSON.stringify({
+            pickers: pickers.length, initial, choices, before, localCalls, notes,
+            label: picker.attributes['aria-label'],
+            result: saved().slice(0, 2).map(row => [row.status, row.to_path]),
+            edited: element('preview-list').textContent.includes('已手动改分类'),
+            instruction: requests[0].payload.options.userInstruction,
+          }));
+        })().catch((error) => { console.error(error); process.exit(1); });
+        """
+        result = cast(dict[str, object], self._node_script(script))
+        self.assertEqual(result["pickers"], 2)
+        self.assertEqual(result["label"], "改分类 · Docs · #1")
+        self.assertEqual(result["initial"], 1)
+        self.assertEqual(result["choices"], ["", "/Work", "/Work/ML"])
+        self.assertEqual(result["before"], "/Work/AI")
+        self.assertEqual(result["localCalls"], 0)
+        self.assertEqual(result["notes"], 1)
+        self.assertEqual(result["result"], [["edited", "/Work/ML"], ["approved", "/Work/AI"]])
+        self.assertTrue(result["edited"])
+        self.assertIn("[move_bookmark node_id=2]: Put into ML", str(result["instruction"]))
+        self.assertIn("[move_bookmark node_id=4]", str(result["instruction"]))
+
+    def test_open_popup_receives_completed_plan_and_defers_collapsed_actions(self):
+        script = self._popup_prefix(lang="zh", active_job=None) + """
+        require('./extension/plan_lint.js');
+        (async () => {
+          await waitFor(() => onChangedListener);
+          const actions = Array.from({length:100}, (_,i) => ({
+            action_type:'move_bookmark',status:'approved',confidence:0.9,reason:'Example',
+            bookmark_locator:{id:String(i+1),title:'Example '+i},from_path:'/A/B',to_path:'/A/C',
+          }));
+          storage[LAST_PLAN_STORAGE_NAME]={plan:{actions}};
+          onChangedListener({[ACTIVE_JOB_STORAGE_NAME]:{newValue:{
+            status:'succeeded',result_summary:{type:'plan', action_count:100},
+          }}},'local');
+          await waitFor(() => element('total-count').textContent === '100');
+          const category = () => element('preview-list').children[0].children[0];
+          const count = () => category().children[1].children.length;
+          const lazy = count();
+          category().children[0].click();
+          const shown = count();
+          const item=category().children[1].children[0];
+          const controls=item.children[1].children.find(child=>child.className==='action-controls');
+          controls.children.find(child=>child.className==='action-reject').click();
+          const remaining = count();
+          storage[LAST_REPORT_STORAGE_NAME]={succeeded:[{target:'/A/C'}],failures:[]};
+          onChangedListener({[ACTIVE_JOB_STORAGE_NAME]:{newValue:{
+            status:'succeeded',result_summary:{type:'report', succeeded_count:1},
+          }}},'local');
+          await waitFor(() => element('preview-list').children[0].children[0].textContent.includes('1'));
+          console.log(JSON.stringify({lazy,shown,remaining,report:element('preview-list').textContent}));
+        })().catch(error => {console.error(error); process.exit(1);});
+        """
+        result = self._node_script(script)
+        self.assertEqual(result["lazy"], 0)
+        self.assertEqual(result["shown"], 100)
+        self.assertEqual(result["remaining"], 99)
+        self.assertIn("/A/C", result["report"])
 
     def test_keyboard_tabs_wrap_and_keep_one_tab_stop(self):
         script = self._popup_prefix(lang="en", active_job=None) + """
@@ -756,6 +869,89 @@ class ExtensionPopupStateTest(unittest.TestCase):
         self.assertEqual(result["finalClass"], "error")
         self.assertEqual(result["finalCancelHidden"], True)
         self.assertEqual(result["removeCallsDelta"], 0)
+
+    def test_chinese_localization_bulk_category_actions_and_preview_filter(self):
+        script = self._popup_prefix(
+            lang="zh",
+            active_job={
+                "status": "running",
+                "stage": "llm",
+                "progress": "Planning part 1/2 (50 bookmarks)...",
+                "recoverable": True,
+                "updated_at": "2099-01-01T00:00:00.000Z",
+            },
+        ) + """
+        require('./extension/plan_lint.js');
+        (async () => {
+          await waitFor(() => element('status').textContent.includes('正在规划第 1/2 批'), 1000);
+          const runningStatus = element('status').textContent;
+          const endpointZh = element('endpoint-preview').textContent;
+          onChangedListener({
+            [ACTIVE_JOB_STORAGE_NAME]: { newValue: { status: 'succeeded', progress: 'AI plan generated.' } }
+          }, 'local');
+          await waitFor(() => element('status').textContent.includes('AI 整理计划已生成'), 1000);
+          const doneStatus = element('status').textContent;
+          const actions = [
+            {
+              action_type: 'move_bookmark', status: 'approved', confidence: 0.92,
+              reason: 'React docs',
+              bookmark_locator: { id: '1', title: 'React Guide', url: 'https://www.react.dev/learn' },
+              from_path: '/Work/Inbox', to_path: '/Work/Frontend',
+            },
+            {
+              action_type: 'move_bookmark', status: 'approved', confidence: 0.91,
+              reason: 'Vite docs',
+              bookmark_locator: { id: '2', title: 'Vite Guide', url: 'https://vitejs.dev/guide' },
+              from_path: '/Work/Inbox', to_path: '/Work/Frontend',
+            },
+            {
+              action_type: 'keep_for_review', status: 'blocked', confidence: 0.3,
+              reason: 'Uncertain [Blocked by protected root loose-bookmark rule.]',
+              bookmark_locator: { id: '3', title: 'Mystery', url: 'https://example.org/x' },
+              from_path: '/收藏夹栏',
+            },
+            {
+              action_type: 'create_folder', status: 'blocked', confidence: 0.9,
+              reason: 'Deep folder [Exceeds folder depth limit.]',
+              target_path: '/Work/A/B/C',
+              details: { finalize_reason: 'depth-limit-exceeded' },
+            },
+          ];
+          await element('plan-file').listeners.change({
+            target: { files: [{ text: async () => JSON.stringify({ actions }) }] }
+          });
+          const previewText = element('preview-list').textContent;
+          const filterVisible = !element('preview-filter').hidden;
+          // Filter down to react.dev only (does not mutate loaded plan)
+          element('preview-filter').value = 'react.dev';
+          element('preview-filter').listeners.input();
+          const filteredCount = element('preview-list').children[0].children.length;
+          element('preview-filter').value = '';
+          element('preview-filter').listeners.input();
+          // Bulk reject the entire Frontend category (2 items)
+          const frontendGroup = element('preview-list').children[0].children[0];
+          const bulkBar = frontendGroup.children[2];
+          bulkBar.children[0].click();
+          const statusesAfterBulkReject = storage.bookmarkAdvisorLastPlan.plan.actions.slice(0, 2).map(a => a.status);
+          console.log(JSON.stringify({
+            runningStatus, doneStatus, endpointZh, filterVisible, filteredCount,
+            hasDomain: previewText.includes('react.dev'),
+            localizedGuardrail: previewText.includes('受顶层散书签保护规则拦截'),
+            localizedDepth: previewText.includes('超出目录层级深度限制'),
+            statusesAfterBulkReject,
+          }));
+        })().catch((error) => { console.error(error); process.exit(1); });
+        """
+        result = cast(dict[str, object], self._node_script(script))
+        self.assertIn("正在规划第 1/2 批", str(result["runningStatus"]))
+        self.assertIn("AI 整理计划已生成", str(result["doneStatus"]))
+        self.assertIn("将依次尝试", str(result["endpointZh"]))
+        self.assertTrue(result["filterVisible"])
+        self.assertEqual(result["filteredCount"], 1)
+        self.assertTrue(result["hasDomain"])
+        self.assertTrue(result["localizedGuardrail"])
+        self.assertTrue(result["localizedDepth"])
+        self.assertEqual(result["statusesAfterBulkReject"], ["rejected", "rejected"])
 
 
 if __name__ == "__main__":

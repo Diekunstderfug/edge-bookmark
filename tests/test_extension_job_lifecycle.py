@@ -202,6 +202,82 @@ class ExtensionJobLifecycleTest(unittest.TestCase):
         )
         self.assertIn("close", result["offscreenEvents"])
 
+    def test_opening_popup_during_local_llm_start_does_not_fail_job(self) -> None:
+        result = self._node_eval(
+            """
+            let release;
+            const gate = new Promise(resolve => { release = resolve; });
+            let pings = 0;
+            const lifecycle = makeLifecycle(async (job, payload, context) => {
+              await context.setStage(job, 'llm');
+              await gate;
+              await context.finish(job, { reviewed_plan: { actions: [] } }, 'done');
+            }, { offscreenClient: { ping: async () => { pings++; return {ok:true, busy:false}; } } });
+            await lifecycle.start('generate-ai-plan', {});
+            await waitUntil(async () => (await jobStore.get())?.stage === 'llm');
+            const during = await lifecycle.getActiveForPopup();
+            release();
+            await waitUntil(() => !lifecycle.getRunningJobId());
+            const after = await jobStore.get();
+            console.log(JSON.stringify({ pings, during:during.status, after:after.status }));
+            """
+        )
+        self.assertEqual(result, {"pings": 0, "during": "running", "after": "succeeded"})
+
+    def test_failed_initial_save_releases_lock_and_does_not_acknowledge_start(self) -> None:
+        result = self._node_eval(
+            """
+            let runs = 0;
+            const lifecycle = makeLifecycle(async (job, payload, context) => {
+              runs++;
+              await context.finish(job, { succeeded: [], failures: [] }, 'done');
+            });
+            const save = storage.set;
+            storage.set = async () => { throw new Error('quota exceeded'); };
+            const failures = [];
+            for (const method of ['runForeground', 'start']) {
+              try {
+                await lifecycle[method]('apply-reviewed-plan', {});
+              } catch (error) {
+                failures.push([error.message, lifecycle.getRunningJobId()]);
+              }
+            }
+            storage.set = save;
+            const next = await lifecycle.runForeground('apply-reviewed-plan', {});
+            console.log(JSON.stringify({ runs, failures, next:next.status }));
+            """
+        )
+        self.assertEqual(result["failures"], [["quota exceeded", ""]] * 2)
+        self.assertEqual(result["runs"], 1)
+        self.assertEqual(result["next"], "succeeded")
+
+    def test_heartbeat_cannot_overwrite_concurrent_cancellation(self) -> None:
+        result = self._node_eval(
+            """
+            const lifecycle = makeLifecycle(async () => null);
+            const job = {id:'job', owner_run_id:'sw-current', status:'running'};
+            await jobStore.save(job);
+            let release, waiting = false;
+            const gate = new Promise(resolve => { release = resolve; });
+            const get = storage.get;
+            storage.get = async key => {
+              const current = await get(key);
+              if (!waiting) { waiting = true; await gate; }
+              return current;
+            };
+            const heartbeat = lifecycle.heartbeatTick(job);
+            await waitUntil(() => waiting);
+            const cancellation = lifecycle.cancel();
+            await new Promise(resolve => setImmediate(resolve));
+            release();
+            await Promise.all([heartbeat, cancellation]);
+            console.log(JSON.stringify(await jobStore.get()));
+            """
+        )
+        self.assertEqual(result["status"], "failed")
+        self.assertEqual(result["error"], "Cancelled by user.")
+        self.assertTrue(result["cancellation_requested_at"])
+
     def test_cancel_aborts_inflight_job_and_persists_cancellation(self) -> None:
         result = self._node_eval(
             """

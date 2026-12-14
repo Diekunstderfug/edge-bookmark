@@ -12,7 +12,7 @@
   const pathWithinScope = root.PathUtils.pathWithinScope;
   const IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
 
-  function buildPlanningSnapshot(snapshot, focusPath) {
+  function buildPlanningSnapshot(snapshot, focusPath, history) {
     const folders = (snapshot.folders || []).map(normalizeFolder);
     const bookmarks = (snapshot.bookmarks || [])
       .map(normalizeBookmark)
@@ -33,7 +33,7 @@
         };
       });
 
-    return {
+    const planning = {
       snapshot_version: "2",
       source: snapshot.source || "edge-extension",
       source_path: snapshot.source_path || "edge-bookmarks-api",
@@ -46,6 +46,27 @@
       )),
       bookmarks,
     };
+    if (history?.length) {
+      // Resolve IDs after scope filtering. Only reuse fields already present
+      // in the current model input, never URLs or old titles from the undo log.
+      const byId = new Map(bookmarks.map((bookmark) => [bookmark.id, bookmark]));
+      const paths = new Set(planning.folders.map((folder) => folder.path));
+      const examples = [];
+      for (const { id, edited } of history) {
+        const bookmark = byId.get(id);
+        if (!bookmark || bookmark.review_status !== "fast_reviewed" || !bookmark.domain ||
+            !paths.has(bookmark.folder_path) || bookmark.folder_path.split("/").includes("_Quarantine")) continue;
+        examples.push({
+          title: bookmark.title,
+          domain: bookmark.domain,
+          path: bookmark.folder_path,
+          edited,
+        });
+        if (examples.length === 100) break;
+      }
+      if (examples.length) planning.classification_history = examples;
+    }
+    return planning;
   }
 
   function normalizeFolder(folder) {

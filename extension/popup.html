@@ -7,237 +7,930 @@
     <title>Bookmark Advisor</title>
     <style>
       :root {
+        /* Let the toolbar measure the preferred width before it creates the popup. */
+        width: 460px;
+        max-width: 100%;
         color-scheme: light dark;
-        --page: #f3f6f4;
-        --surface: #ffffff;
-        --surface-soft: #f7f9f8;
-        --text: #20372e;
-        --muted: #5d6e65;
-        --line: #dfe7e2;
-        --accent: #16704f;
-        --accent-hover: #105a3e;
-        --accent-soft: #e9f4ed;
-        --danger: #a3363d;
-        --danger-soft: #fff0f0;
-        --warning: #8a5a0b;
-        --warning-soft: #fff6e4;
-        --focus: #20865e;
-        --shadow: 0 2px 6px rgb(25 53 40 / 3%);
+        --font-ui: "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+        --font-mono: "Cascadia Mono", "JetBrains Mono", "SF Mono", Consolas, ui-monospace, monospace;
+        /* Morandi Light — Warm Linen, Dusty Slate, Sage, Sand & Terracotta */
+        --page: #f1eee8;
+        --toolbar: #f1eee8;
+        --surface: #faf8f4;
+        --surface-soft: #eae6dd;
+        --surface-hover: #e2ddd3;
+        --track: #e4dfd5;
+        --tab-active: #faf8f4;
+        --tab-active-edge: #d2ccc0;
+        --text: #2f322f;
+        --muted: #686c67;
+        --faint: #91948e;
+        --line: #dcd7cc;
+        --control-line: #c8c2b5;
+        --control-hover: #a7a092;
+        --disabled: #e5e1d8;
+        --accent: #556d7b;
+        --accent-ink: #445966;
+        --primary: #576f7d;
+        --on-primary: #faf8f4;
+        --primary-hover: #4b616e;
+        --primary-pressed: #40535f;
+        --primary-edge: #4b616e;
+        --accent-soft: #e3e9ec;
+        --selected: #d7e0e4;
+        --success: #4d6a57;
+        --success-soft: #e3ebe5;
+        --success-edge: #c2d1c6;
+        --danger: #945654;
+        --danger-soft: #f0e4e3;
+        --danger-edge: #dbc3c1;
+        --warning: #866a48;
+        --warning-soft: #efe8dd;
+        --warning-edge: #d9cbb6;
+        --focus: #576f7d;
+        --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23686c67' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+        background: var(--page);
+        scrollbar-color: var(--control-line) transparent;
+        scrollbar-width: thin;
       }
       * { box-sizing: border-box; }
       [hidden] { display: none !important; }
       body {
-        width: 460px;
-        max-width: 100vw;
         margin: 0;
+        min-height: 100%;
         background: var(--page);
         color: var(--text);
-        font: 13px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif;
+        font: 13px/1.5 var(--font-ui);
         -webkit-font-smoothing: antialiased;
+        text-rendering: optimizeLegibility;
       }
       button, input, select, textarea { font: inherit; }
       button, input, select, textarea, summary { -webkit-tap-highlight-color: transparent; }
-      :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+      ::selection { background: var(--selected); color: var(--text); }
+      :focus-visible { outline: 1.5px solid var(--focus); outline-offset: 2px; }
       h1, h2, p { margin: 0; }
-      h1 { font-size: 17px; line-height: 1.3; letter-spacing: -.4px; }
-      h2 { font-size: 14px; font-weight: 650; }
+      h1, h2 { font-size: 14px; font-weight: 650; letter-spacing: -0.01em; color: var(--text); }
+
+      /* Matte Buttons — No Glow, No Gloss */
       button {
         display: inline-flex;
         align-items: center;
         justify-content: center;
         gap: 6px;
         width: 100%;
-        min-height: 40px;
-        padding: 9px 12px;
-        border: 1px solid transparent;
-        border-radius: 10px;
-        background: var(--accent);
-        color: #fff;
+        min-height: 38px;
+        padding: 8px 13px;
+        border: 1px solid var(--primary-edge);
+        border-radius: 8px;
+        background: var(--primary);
+        color: var(--on-primary);
+        font-size: 12.5px;
         font-weight: 600;
-        line-height: 1.4;
+        line-height: 1.35;
         cursor: pointer;
-        transition: background .15s, border-color .15s, box-shadow .15s;
+        transition: background-color .15s ease, border-color .15s ease, color .15s ease;
       }
-      button:hover:not(:disabled) { background: var(--accent-hover); box-shadow: var(--shadow); }
-      button:active:not(:disabled) { transform: translateY(1px); }
-      button:disabled { background: var(--line); color: var(--muted); cursor: not-allowed; box-shadow: none; }
+      button svg { flex-shrink: 0; }
+      button:hover:not(:disabled) {
+        background: var(--primary-hover);
+        border-color: var(--primary-hover);
+      }
+      button:active:not(:disabled) {
+        background: var(--primary-pressed);
+        border-color: var(--primary-pressed);
+      }
+      button:disabled {
+        background: var(--disabled);
+        border-color: var(--line);
+        color: var(--faint);
+        cursor: not-allowed;
+      }
       button.secondary, button.revise {
         background: var(--surface);
-        border-color: var(--line);
+        border-color: var(--control-line);
         color: var(--text);
       }
       button.secondary:hover:not(:disabled), button.revise:hover:not(:disabled) {
         background: var(--accent-soft);
         border-color: var(--accent);
+        color: var(--accent-ink);
       }
-      button.danger { color: var(--danger); background: var(--danger-soft); border-color: transparent; }
-      button.danger:hover:not(:disabled) { background: var(--danger-soft); border-color: var(--danger); }
+      button.danger {
+        color: var(--danger);
+        background: var(--danger-soft);
+        border-color: var(--danger-edge);
+      }
+      button.danger:hover:not(:disabled) {
+        background: var(--danger-soft);
+        border-color: var(--danger);
+      }
       button.secondary:disabled, button.revise:disabled, button.danger:disabled {
         background: var(--surface-soft);
         border-color: var(--line);
-        color: var(--muted);
-        opacity: .65;
+        color: var(--faint);
       }
+
+      /* Sticky Matte Header & Segmented Navigation */
       .app-header {
         position: sticky;
         top: 0;
-        z-index: 5;
-        padding: 18px 16px 12px;
-        background: var(--surface);
+        z-index: 10;
+        padding: 10px 16px;
+        background: var(--toolbar);
         border-bottom: 1px solid var(--line);
       }
-      .brand { display: flex; align-items: center; gap: 11px; }
-      .brand-mark {
+      .tabs {
         display: grid;
-        place-items: center;
-        flex-shrink: 0;
-        width: 42px;
-        height: 42px;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 3px;
+        padding: 3px;
         border: 1px solid var(--line);
-        border-radius: 13px;
-        color: var(--accent);
-        background: var(--accent-soft);
+        border-radius: 10px;
+        background: var(--track);
       }
-      .brand-copy { flex: 1; min-width: 0; }
-      .brand-copy p { margin-top: 3px; font-size: 11px; color: var(--muted); }
-      .brand-tag { padding: 3px 8px; color: var(--accent); background: var(--accent-soft); border-radius: 6px; font-size: 10px; font-weight: 700; letter-spacing: .6px; }
-      .tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; margin-top: 16px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-soft); }
-      .tab-button { min-height: 34px; padding: 7px 4px; border-radius: 8px; background: transparent; color: var(--muted); font-size: 12px; white-space: nowrap; }
-      .tab-button:hover:not(:disabled) { color: var(--text); background: var(--surface); box-shadow: none; }
-      .tab-button.active, .tab-button.active:hover { color: var(--accent); background: var(--surface); box-shadow: 0 1px 4px rgb(20 50 30 / 9%); border-color: var(--line); }
-      main { padding: 14px 16px 0; }
-      .panel { margin-bottom: 14px; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
-      .section-heading { display: flex; align-items: center; gap: 9px; margin-bottom: 4px; }
-      .step { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 8px; color: var(--accent); background: var(--accent-soft); font-size: 11px; font-weight: 700; }
-      .section-description { margin: 6px 0 14px; color: var(--muted); font-size: 12px; }
-      label { display: block; margin: 12px 0 5px; font-size: 12px; font-weight: 600; }
-      .field-label { display: flex; justify-content: space-between; align-items: baseline; }
-      .optional { color: var(--muted); font-size: 11px; font-weight: 400; }
-      input[type="password"], input[type="text"], input[type="number"], select, textarea {
-        width: 100%;
-        min-width: 0;
-        min-height: 40px;
-        padding: 9px 11px;
+      .tab-button {
+        min-height: 31px;
+        padding: 5px 4px;
+        border-color: transparent;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--muted);
+        font-size: 11.5px;
+        font-weight: 550;
+        white-space: nowrap;
+      }
+      .tab-button svg { opacity: 0.72; transition: opacity .15s ease; }
+      .tab-button:hover:not(:disabled) {
+        color: var(--text);
+        background: var(--surface-soft);
+        border-color: transparent;
+      }
+      .tab-button.active, .tab-button.active:hover {
+        color: var(--accent-ink);
+        background: var(--tab-active);
+        border-color: var(--tab-active-edge);
+        font-weight: 650;
+      }
+      .tab-button.active svg { opacity: 1; color: var(--primary); }
+
+      /* Matte Status Banner — Flat Dot, No Halo */
+      .feedback {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 10px 16px 0;
+        padding: 8px 11px;
         border: 1px solid var(--line);
         border-radius: 9px;
         background: var(--surface);
-        color: var(--text);
-        transition: border-color .15s, box-shadow .15s;
+        font-size: 11.5px;
+        line-height: 1.45;
+        color: var(--muted);
       }
-      input:hover, select:hover, textarea:hover { border-color: var(--muted); }
-      input:focus, select:focus, textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
-      input::placeholder, textarea::placeholder { color: var(--muted); opacity: .85; }
-      textarea { display: block; min-height: 78px; resize: vertical; line-height: 1.6; }
-      #generate-ai-btn { margin-top: 14px; }
-      .hint { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
-      input + .hint, select + .hint { margin-top: 6px; }
+      .feedback::before {
+        content: "";
+        flex-shrink: 0;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--faint);
+      }
+      .feedback:has(#spinner:not([hidden]))::before { display: none; }
+      .feedback:has(.ok) {
+        background: var(--success-soft);
+        border-color: var(--success-edge);
+        color: var(--success);
+      }
+      .feedback:has(.ok)::before { background: var(--success); }
+      .feedback:has(.error) {
+        background: var(--danger-soft);
+        border-color: var(--danger-edge);
+        color: var(--danger);
+      }
+      .feedback:has(.error)::before { background: var(--danger); }
+      .feedback:has(.warning) {
+        background: var(--warning-soft);
+        border-color: var(--warning-edge);
+        color: var(--warning);
+      }
+      .feedback:has(.warning)::before { background: var(--warning); }
+      #status { flex: 1; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+      #cancel-job-btn {
+        flex-shrink: 0;
+        width: auto;
+        min-height: 26px;
+        padding: 3px 9px;
+        border-radius: 6px;
+        font-size: 11px;
+      }
+
+      /* Main Content & Matte Paper Panels */
+      main { padding: 12px 16px 6px; }
+      .panel {
+        margin-bottom: 12px;
+        padding: 15px;
+        background: var(--surface);
+        border: 1px solid var(--line);
+        border-radius: 12px;
+      }
+      .section-heading {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 3px;
+      }
+      .step {
+        display: inline-grid;
+        place-items: center;
+        min-width: 24px;
+        height: 22px;
+        padding: 0 6px;
+        border: 1px solid var(--selected);
+        border-radius: 6px;
+        color: var(--accent-ink);
+        background: var(--accent-soft);
+        font: 700 10.5px/1 var(--font-mono);
+        letter-spacing: 0.02em;
+      }
+      .section-description {
+        margin: 4px 0 12px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      /* Form Controls — Clean Borders, No Focus Halo */
+      label {
+        display: block;
+        margin: 11px 0 5px;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--text);
+      }
+      .section-description + label { margin-top: 0; }
+      .field-label {
+        display: flex;
+        justify-content: space-between;
+        align-items: baseline;
+        margin: 11px 0 5px;
+      }
+      .field-label label { margin: 0; }
+      .optional {
+        padding: 1px 6px;
+        border-radius: 999px;
+        background: var(--surface-soft);
+        border: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 10.5px;
+        font-weight: 500;
+      }
+      input[type="password"], input[type="text"], input[type="number"], select, textarea {
+        width: 100%;
+        min-width: 0;
+        min-height: 36px;
+        padding: 7px 11px;
+        border: 1px solid var(--control-line);
+        border-radius: 8px;
+        background-color: var(--surface);
+        color: var(--text);
+        caret-color: var(--primary);
+        transition: border-color .15s ease, background-color .15s ease;
+      }
+      select {
+        appearance: none;
+        padding-right: 30px;
+        background-image: var(--select-arrow);
+        background-repeat: no-repeat;
+        background-position: right 10px center;
+        background-size: 12px 12px;
+      }
+      #api-base-url, #api-key, #model {
+        font-family: var(--font-mono);
+        font-size: 12px;
+      }
+      input:hover, select:hover, textarea:hover { border-color: var(--control-hover); }
+      input:focus, select:focus, textarea:focus,
+      input:not([type="checkbox"]):focus-visible, select:focus-visible, textarea:focus-visible {
+        border-color: var(--focus);
+        outline: 1px solid var(--focus);
+        outline-offset: -1px;
+      }
+      input::placeholder, textarea::placeholder { color: var(--faint); opacity: 1; }
+      textarea {
+        display: block;
+        min-height: 70px;
+        resize: vertical;
+        line-height: 1.55;
+      }
+      #generate-ai-btn { margin-top: 10px; }
+      .refresh-plan {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        margin: 10px 0 0;
+        padding: 6px 9px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-soft);
+        font-weight: 500;
+        cursor: pointer;
+        transition: border-color .15s ease;
+      }
+      .refresh-plan:hover { border-color: var(--control-line); }
+      .refresh-plan input {
+        width: 14px;
+        height: 14px;
+        accent-color: var(--primary);
+        margin: 0;
+        cursor: pointer;
+      }
+      #cache-summary {
+        margin: 0 0 10px;
+        padding: 6px 10px;
+        border-radius: 8px;
+        background: var(--accent-soft);
+        border: 1px solid var(--selected);
+        color: var(--accent-ink);
+      }
+      .hint { color: var(--muted); font-size: 11px; line-height: 1.45; overflow-wrap: anywhere; }
+      #endpoint-preview { font-family: var(--font-mono); font-size: 10.5px; }
+      input + .hint, select + .hint { margin-top: 5px; }
       .wide-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
       .button-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 14px; }
-      details { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
-      summary { width: fit-content; cursor: pointer; color: var(--muted); font-size: 12px; }
-      summary:hover { color: var(--accent); }
-      details[open] > summary { margin-bottom: 10px; color: var(--text); }
-      input[type="file"] { width: 100%; min-width: 0; color: var(--muted); font-size: 11px; }
-      input[type="file"]::file-selector-button { margin-right: 8px; padding: 7px 10px; border: 1px solid var(--line); border-radius: 7px; background: var(--surface-soft); color: var(--text); cursor: pointer; }
-      .feedback { display: flex; align-items: center; gap: 9px; margin: 12px 16px 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 12px; color: var(--muted); }
-      .feedback:has(.ok) { background: var(--accent-soft); border-color: transparent; }
-      .feedback:has(.error) { background: var(--danger-soft); border-color: transparent; }
-      .feedback:has(.warning) { background: var(--warning-soft); border-color: transparent; }
-      #status { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-      #cancel-job-btn { flex-shrink: 0; width: auto; min-height: 30px; padding: 5px 8px; font-size: 11px; }
-      .stats { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; margin: 12px 0 16px; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
-      .stat { min-width: 0; text-align: center; }
-      .stat strong { display: block; font-size: 21px; font-weight: 650; line-height: 1.45; font-variant-numeric: tabular-nums; }
-      .stat span { color: var(--muted); font-size: 10px; }
-      .stat.executable strong { color: var(--accent); }
-      .stat.review strong { color: var(--warning); }
+
+      /* Collapsible Details & File Import */
+      details {
+        margin-top: 12px;
+        padding-top: 11px;
+        border-top: 1px solid var(--line);
+      }
+      summary {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        list-style: none;
+        width: fit-content;
+        cursor: pointer;
+        color: var(--muted);
+        font-size: 11.5px;
+        font-weight: 550;
+        transition: color .15s ease;
+      }
+      summary::-webkit-details-marker { display: none; }
+      summary::before {
+        content: "";
+        width: 5px;
+        height: 5px;
+        border-right: 1.75px solid currentColor;
+        border-bottom: 1.75px solid currentColor;
+        transform: rotate(-45deg);
+        transition: transform .15s ease;
+      }
+      summary:hover { color: var(--accent-ink); }
+      details[open] > summary { margin-bottom: 9px; color: var(--text); }
+      details[open] > summary::before { transform: rotate(45deg); }
+      input[type="file"] {
+        width: 100%;
+        min-width: 0;
+        margin-top: 4px;
+        padding: 6px;
+        border: 1px dashed var(--control-line);
+        border-radius: 8px;
+        background: var(--surface-soft);
+        color: var(--muted);
+        font-size: 11px;
+      }
+      input[type="file"]::file-selector-button {
+        margin-right: 9px;
+        padding: 5px 10px;
+        border: 1px solid var(--control-line);
+        border-radius: 6px;
+        background: var(--surface);
+        color: var(--text);
+        font: 600 11px/1.3 var(--font-ui);
+        cursor: pointer;
+        transition: border-color .15s ease, background-color .15s ease;
+      }
+      input[type="file"]::file-selector-button:hover {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+      }
+
+      /* 3x2 Matte Stats Grid */
+      .stats {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 6px;
+        margin: 10px 0 12px;
+      }
+      .stat {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 6px;
+        min-width: 0;
+        padding: 6px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-soft);
+      }
+      .stat strong {
+        order: 2;
+        font: 700 15px/1.25 var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        color: var(--text);
+      }
+      .stat span {
+        order: 1;
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 500;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .stat.executable:not(:has(.is-zero)) {
+        background: var(--success-soft);
+        border-color: var(--success-edge);
+      }
+      .stat.executable strong { color: var(--success); }
+      .stat.review:not(:has(.is-zero)) {
+        background: var(--warning-soft);
+        border-color: var(--warning-edge);
+      }
+      .stat.review strong, #warning-count { color: var(--warning); }
+      .stat.errors:not(:has(.is-zero)) {
+        background: var(--danger-soft);
+        border-color: var(--danger-edge);
+      }
       .stat.errors strong { color: var(--danger); }
-      .empty-state { display: flex; flex-direction: column; align-items: center; padding: 22px 12px 10px; text-align: center; }
-      .empty-icon { display: grid; place-items: center; width: 46px; height: 46px; margin-bottom: 12px; border-radius: 14px; color: var(--accent); background: var(--accent-soft); }
-      .empty-title { font-size: 13px; font-weight: 600; }
-      .empty-state .hint { max-width: 270px; margin-top: 6px; }
-      button.text-button { width: auto; min-height: 32px; margin-top: 12px; padding: 5px 8px; color: var(--accent); background: transparent; font-size: 12px; }
-      button.text-button:hover:not(:disabled) { background: var(--accent-soft); box-shadow: none; }
-      .category-group { margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
-      .category-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; min-height: 44px; padding: 10px; border-radius: 0; background: var(--surface-soft); color: var(--text); text-align: left; font-size: 12px; }
-      .category-header:hover:not(:disabled) { background: var(--accent-soft); }
-      .category-header:focus-visible { outline-offset: -3px; }
-      .category-name { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
-      .category-path { width: 100%; padding-left: 14px; color: var(--muted); font-size: 10px; font-weight: 400; overflow-wrap: anywhere; }
-      .count-badge { flex-shrink: 0; min-width: 25px; padding: 2px 7px; border-radius: 6px; color: var(--accent); background: var(--accent-soft); font-size: 11px; font-variant-numeric: tabular-nums; text-align: center; }
-      .chevron { color: var(--muted); font-size: 8px; transition: transform .15s; }
-      .category-header.expanded .chevron { transform: rotate(90deg); }
-      .category-details { display: none; padding: 0 11px; }
+      #stats .is-zero { color: var(--faint); font-weight: 500; }
+
+      /* Empty State */
+      .empty-state {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 20px 12px 10px;
+        text-align: center;
+      }
+      .empty-icon {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        margin-bottom: 11px;
+        border: 1px solid var(--selected);
+        border-radius: 11px;
+        color: var(--accent-ink);
+        background: var(--accent-soft);
+      }
+      .empty-title { font-size: 13px; font-weight: 650; color: var(--text); }
+      .empty-state .hint { max-width: 280px; margin-top: 5px; }
+      button.text-button {
+        width: auto;
+        min-height: 30px;
+        margin-top: 10px;
+        padding: 5px 12px;
+        border-color: var(--selected);
+        border-radius: 999px;
+        color: var(--accent-ink);
+        background: var(--accent-soft);
+        font-size: 11.5px;
+      }
+      button.text-button:hover:not(:disabled) {
+        background: var(--selected);
+        border-color: var(--accent);
+      }
+
+      /* Category Groups & Action Preview Ledger */
+      .preview-filter {
+        min-height: 32px;
+        margin-bottom: 10px;
+        padding: 5px 10px;
+        font-size: 12px;
+      }
+      .category-group {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        margin-top: 8px;
+        border: 1px solid var(--line);
+        border-radius: 10px;
+        background: var(--surface);
+        overflow: hidden;
+      }
+      .category-group:first-child { margin-top: 2px; }
+      .category-group.is-review { border-color: var(--warning-edge); }
+      .category-group.is-rejected { opacity: 0.85; border-style: dashed; }
+      .category-header {
+        grid-column: 1;
+        grid-row: 1;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        width: 100%;
+        min-height: 42px;
+        padding: 8px 11px;
+        border: 0;
+        border-radius: 0;
+        background: var(--surface-soft);
+        color: var(--text);
+        text-align: left;
+        font-size: 12px;
+      }
+      .category-header.expanded { border-bottom: 1px solid var(--line); }
+      .category-group.is-review .category-header { background: var(--warning-soft); }
+      .category-group.is-review .category-header.expanded { border-bottom-color: var(--warning-edge); }
+      .category-header:hover:not(:disabled) { background: var(--surface-hover); }
+      .category-group.is-review .category-header:hover:not(:disabled) { background: var(--warning-edge); }
+      .category-header:focus-visible { outline-offset: -2px; }
+      .category-bulk {
+        grid-column: 2;
+        grid-row: 1;
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        padding: 0 8px 0 4px;
+        background: var(--surface-soft);
+      }
+      .category-header.expanded ~ .category-bulk { border-bottom: 1px solid var(--line); }
+      .category-group.is-review .category-bulk { background: var(--warning-soft); }
+      .category-group.is-review .category-header.expanded ~ .category-bulk { border-bottom-color: var(--warning-edge); }
+      .category-bulk button {
+        width: auto;
+        min-height: 24px;
+        padding: 2px 7px;
+        border-radius: 6px;
+        font-size: 10.5px;
+        font-weight: 600;
+        white-space: nowrap;
+      }
+      .category-bulk .bulk-reject {
+        color: var(--danger);
+        background: var(--danger-soft);
+        border-color: var(--danger-edge);
+      }
+      .category-bulk .bulk-reject:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-soft); }
+      .category-bulk .bulk-unreject {
+        color: var(--muted);
+        background: var(--surface);
+        border-color: var(--line);
+      }
+      .category-bulk .bulk-unreject:hover:not(:disabled) { color: var(--accent-ink); border-color: var(--accent); background: var(--accent-soft); }
+      .category-name {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        min-width: 0;
+        font-weight: 650;
+        overflow-wrap: anywhere;
+      }
+      .category-path {
+        width: 100%;
+        padding-left: 18px;
+        color: var(--muted);
+        font: 400 10.5px/1.35 var(--font-mono);
+        overflow-wrap: anywhere;
+      }
+      .count-badge {
+        flex-shrink: 0;
+        min-width: 24px;
+        padding: 2px 7px;
+        border: 1px solid var(--selected);
+        border-radius: 999px;
+        color: var(--accent-ink);
+        background: var(--accent-soft);
+        font: 650 10.5px/1.35 var(--font-mono);
+        font-variant-numeric: tabular-nums;
+        text-align: center;
+      }
+      .category-group.is-review .count-badge {
+        color: var(--warning);
+        background: var(--surface);
+        border-color: var(--warning-edge);
+      }
+      .category-group.is-rejected .count-badge {
+        color: var(--muted);
+        background: var(--surface);
+        border-color: var(--line);
+      }
+      .chevron {
+        display: inline-grid;
+        place-items: center;
+        width: 12px;
+        height: 12px;
+        color: var(--muted);
+        font-size: 8px;
+        transition: transform .16s ease, color .16s ease;
+      }
+      .category-header.expanded .chevron { transform: rotate(90deg); color: var(--accent-ink); }
+      .category-details { grid-column: 1 / -1; grid-row: 2; display: none; padding: 0 11px; background: var(--surface); }
       .category-details.open { display: block; }
-      .action-item { padding: 12px 0; border-bottom: 1px solid var(--line); }
+
+      /* Individual Action Items */
+      .action-item {
+        padding: 10px 0;
+        border-bottom: 1px solid var(--line);
+      }
       .action-item:last-child { border-bottom: 0; }
-      .action-title { margin-bottom: 6px; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
-      .action-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; color: var(--muted); font-size: 11px; }
-      .action-type-label { padding: 2px 6px; border-radius: 5px; color: var(--accent); background: var(--accent-soft); font-size: 10px; font-weight: 600; }
-      .action-type-label.review { color: var(--warning); background: var(--warning-soft); }
-      .action-controls { display: flex; flex-wrap: wrap; gap: 5px; margin-left: auto; }
-      .action-controls button { width: auto; min-height: 30px; padding: 5px 8px; border-radius: 6px; font-size: 11px; }
-      .action-agree { background: var(--accent); }
-      .action-agree:disabled { color: var(--accent); background: var(--accent-soft); }
-      .action-controls .action-reject { color: var(--danger); background: var(--danger-soft); }
-      .action-controls .action-reject:hover:not(:disabled) { border-color: var(--danger); background: var(--danger-soft); }
-      .action-controls .action-unreject, .action-controls .action-edit { color: var(--muted); background: var(--surface-soft); border-color: var(--line); }
-      .action-controls .action-unreject:hover:not(:disabled), .action-controls .action-edit:hover:not(:disabled) { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
-      .action-reason { margin-top: 6px; color: var(--muted); font-size: 11px; line-height: 1.6; overflow-wrap: anywhere; }
-      .action-item .action-revise-input, .action-item .action-rejection-input { display: none; min-height: 36px; margin-top: 8px; font-size: 12px; }
-      .action-item .action-revise-input.open, .action-item .action-rejection-input { display: block; }
-      .action-item .action-revise-input.has-note { border-color: var(--accent); background: var(--accent-soft); }
-      .action-item .action-rejection-input.has-note { border-color: var(--danger); background: var(--danger-soft); }
-      .confidence-dot { width: 7px; height: 7px; border-radius: 50%; }
-      .confidence-dot.high { background: var(--accent); }
+      .action-item:has(.action-revise-input.has-note) {
+        padding-left: 8px;
+        border-left: 2px solid var(--primary);
+      }
+      .action-title {
+        margin-bottom: 5px;
+        font-size: 12.5px;
+        font-weight: 600;
+        line-height: 1.4;
+        color: var(--text);
+        overflow-wrap: anywhere;
+      }
+      .action-meta {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 6px;
+        color: var(--muted);
+        font-size: 11px;
+      }
+      .action-type-label {
+        padding: 1.5px 6.5px;
+        border: 1px solid var(--selected);
+        border-radius: 5px;
+        color: var(--accent-ink);
+        background: var(--accent-soft);
+        font-size: 10px;
+        font-weight: 650;
+        letter-spacing: 0.01em;
+      }
+      .action-type-label.review {
+        color: var(--warning);
+        background: var(--warning-soft);
+        border-color: var(--warning-edge);
+      }
+      .confidence-dot {
+        width: 6.5px;
+        height: 6.5px;
+        border-radius: 50%;
+        flex-shrink: 0;
+      }
+      .confidence-dot.high { background: var(--success); }
       .confidence-dot.medium { background: var(--warning); }
       .confidence-dot.low { background: var(--danger); }
-      .action-item.rejected .action-title { color: var(--muted); text-decoration: line-through; }
-      .action-path { max-width: 100%; overflow-wrap: anywhere; }
-      .execution-bar { position: sticky; bottom: 0; z-index: 4; margin: 0 -16px; padding: 12px 16px; border-top: 1px solid var(--line); background: var(--surface); }
+      .action-domain {
+        max-width: 100%;
+        color: var(--muted);
+        font: 400 10.5px/1.4 var(--font-mono);
+        overflow-wrap: anywhere;
+      }
+      .action-path {
+        max-width: 100%;
+        padding: 1px 7px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: var(--surface-soft);
+        color: var(--muted);
+        font: 500 10.5px/1.45 var(--font-mono);
+        overflow-wrap: anywhere;
+      }
+      .action-controls {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-left: auto;
+      }
+      .action-controls button {
+        width: auto;
+        min-height: 26px;
+        padding: 3px 8px;
+        border-radius: 6px;
+        font-size: 11px;
+        font-weight: 600;
+      }
+      .action-controls .action-destination {
+        width: 9.8em;
+        min-height: 26px;
+        padding: 3px 22px 3px 7px;
+        border-radius: 6px;
+        background-position: right 6px center;
+        background-size: 10px 10px;
+        font-size: 11px;
+        font-weight: 550;
+        color: var(--accent-ink);
+      }
+      .action-agree:disabled {
+        color: var(--success);
+        background: var(--success-soft);
+        border-color: var(--success-edge);
+      }
+      .action-controls .action-reject {
+        color: var(--danger);
+        background: var(--danger-soft);
+        border-color: var(--danger-edge);
+      }
+      .action-controls .action-reject:hover:not(:disabled) {
+        border-color: var(--danger);
+        background: var(--danger-soft);
+      }
+      .action-controls .action-unreject, .action-controls .action-edit {
+        color: var(--muted);
+        background: var(--surface-soft);
+        border-color: var(--line);
+      }
+      .action-controls .action-unreject:hover:not(:disabled), .action-controls .action-edit:hover:not(:disabled) {
+        color: var(--accent-ink);
+        background: var(--accent-soft);
+        border-color: var(--accent);
+      }
+      .action-reason {
+        margin-top: 5px;
+        color: var(--muted);
+        font-size: 11px;
+        line-height: 1.55;
+        overflow-wrap: anywhere;
+      }
+      .action-item .action-revise-input, .action-item .action-rejection-input {
+        display: none;
+        min-height: 32px;
+        margin-top: 7px;
+        padding: 5px 9px;
+        font-size: 11.5px;
+      }
+      .action-item .action-revise-input.open, .action-item .action-rejection-input { display: block; }
+      .action-item .action-revise-input.has-note {
+        border-color: var(--primary);
+        background: var(--accent-soft);
+      }
+      .action-item .action-rejection-input.has-note {
+        border-color: var(--danger);
+        background: var(--danger-soft);
+      }
+      .action-item.rejected .action-title {
+        color: var(--faint);
+        text-decoration: line-through;
+      }
+
+      /* Sticky Matte Execution Bar */
+      .execution-bar {
+        position: sticky;
+        bottom: 0;
+        z-index: 8;
+        margin: 0 -16px -6px;
+        padding: 11px 16px 12px;
+        background: var(--toolbar);
+        border-top: 1px solid var(--line);
+      }
       .execution-bar .button-row { margin-top: 0; }
-      .execution-bar .utility-row { margin-top: 8px; }
-      .utility-row button { min-height: 32px; padding: 6px; font-size: 11px; }
+      .execution-bar .utility-row { margin-top: 7px; }
+      .utility-row button {
+        min-height: 30px;
+        padding: 4px 8px;
+        border-color: var(--line);
+        background: var(--surface-soft);
+        color: var(--muted);
+        font-size: 11px;
+        font-weight: 550;
+      }
+      .utility-row button:hover:not(:disabled) {
+        color: var(--accent-ink);
+        border-color: var(--accent);
+        background: var(--accent-soft);
+      }
       #continue-btn { margin-top: 8px; }
-      #key-storage-status { margin-top: 12px; }
-      #export-snapshot-btn { margin: 14px 0; }
-      ul { margin: 8px 0 0; padding-left: 18px; max-height: 300px; overflow: auto; overflow-wrap: anywhere; }
+      #key-storage-status {
+        margin-top: 12px;
+        padding: 8px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-soft);
+      }
+      #key-storage-status.ok {
+        background: var(--success-soft);
+        border-color: var(--success-edge);
+      }
+      #key-storage-status.warning {
+        background: var(--warning-soft);
+        border-color: var(--warning-edge);
+      }
+      #key-storage-status.error {
+        background: var(--danger-soft);
+        border-color: var(--danger-edge);
+      }
+      #export-snapshot-btn { margin: 14px 0 12px; }
+
+      /* Diagnostic & Execution Report Lists */
+      ul {
+        margin: 8px 0 0;
+        padding-left: 18px;
+        max-height: 300px;
+        overflow: auto;
+        overflow-wrap: anywhere;
+      }
       li { margin-bottom: 6px; }
+      ul.report-list, ul.diagnostic-list {
+        list-style: none;
+        margin: 6px 0 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+      }
+      ul.report-list li, ul.diagnostic-list li {
+        margin: 0;
+        padding: 7px 10px;
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        background: var(--surface-soft);
+        font: 500 11px/1.45 var(--font-mono);
+        color: var(--text);
+      }
+      ul.report-list li.report-summary-ok {
+        background: var(--success-soft);
+        border-color: var(--success-edge);
+        color: var(--success);
+        font-family: var(--font-ui);
+        font-weight: 650;
+      }
+      ul.report-list li.report-summary-fail, ul.diagnostic-list li {
+        background: var(--danger-soft);
+        border-color: var(--danger-edge);
+        color: var(--danger);
+      }
+      ul.report-list li.report-summary-zero {
+        color: var(--muted);
+        font-family: var(--font-ui);
+      }
+
       .error { color: var(--danger); }
-      .ok { color: var(--accent); }
+      .ok { color: var(--success); }
       .warning { color: var(--warning); }
-      .spinner { flex-shrink: 0; width: 15px; height: 15px; border: 2px solid var(--line); border-top-color: var(--accent); border-radius: 50%; animation: spin .8s linear infinite; }
+      .spinner {
+        flex-shrink: 0;
+        width: 14px;
+        height: 14px;
+        border: 2px solid var(--control-line);
+        border-top-color: var(--primary);
+        border-radius: 50%;
+        animation: spin .75s linear infinite;
+      }
       @keyframes spin { to { transform: rotate(360deg); } }
+
       @media (max-width: 380px) {
-        .app-header { padding: 14px 12px 10px; }
+        .app-header { padding: 9px 12px; }
         main { padding-right: 12px; padding-left: 12px; }
         .feedback { margin-right: 12px; margin-left: 12px; }
         .panel { padding: 12px; }
         .execution-bar { margin-right: -12px; margin-left: -12px; padding-right: 12px; padding-left: 12px; }
-        .stats { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: 8px; }
-        .action-controls { width: 100%; margin-left: 0; margin-top: 3px; }
-        .brand-tag { display: none; }
+        .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        .action-controls { width: 100%; margin-left: 0; margin-top: 4px; }
       }
+
       @media (prefers-color-scheme: dark) {
         :root {
-          --page: #151d19;
-          --surface: #1c2821;
-          --surface-soft: #233129;
-          --text: #e2ece5;
-          --muted: #a5b7aa;
-          --line: #36473c;
-          --accent: #8bd6af;
-          --accent-hover: #6fc698;
-          --accent-soft: #253e30;
-          --danger: #ffb2b5;
-          --danger-soft: #422a2e;
-          --warning: #ebc282;
-          --warning-soft: #3e3524;
-          --focus: #8bd6af;
-          --shadow: none;
+          /* Morandi Dark — Warm Basalt, Clay Ash, Mist Slate, Celadon & Terracotta */
+          --page: #1e201f;
+          --toolbar: #1e201f;
+          --surface: #262928;
+          --surface-soft: #2e3230;
+          --surface-hover: #363b39;
+          --track: #181a19;
+          --tab-active: #303433;
+          --tab-active-edge: #464c49;
+          --text: #e3e1dc;
+          --muted: #a2a19b;
+          --faint: #75756f;
+          --line: #363a38;
+          --control-line: #464b48;
+          --control-hover: #5e6460;
+          --disabled: #2a2d2c;
+          --accent: #9bb0bc;
+          --accent-ink: #b5c7d0;
+          --primary: #677e8b;
+          --on-primary: #f7f6f2;
+          --primary-hover: #758d9b;
+          --primary-pressed: #596f7b;
+          --primary-edge: #758d9b;
+          --accent-soft: #2c353a;
+          --selected: #354147;
+          --success: #8eb09a;
+          --success-soft: #27322b;
+          --success-edge: #3d5044;
+          --danger: #c98d8b;
+          --danger-soft: #362828;
+          --danger-edge: #563d3d;
+          --warning: #c6ab86;
+          --warning-soft: #342e26;
+          --warning-edge: #524636;
+          --focus: #9bb0bc;
+          --select-arrow: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24' fill='none' stroke='%23a2a19b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
         }
-        button { color: #14291d; }
+        .tab-button:hover:not(:disabled) { background: var(--surface); }
+        .tab-button.active, .tab-button.active:hover { background: var(--tab-active); color: var(--text); }
+        .tab-button.active svg { color: var(--accent); }
       }
+
       @media (prefers-reduced-motion: reduce) {
         *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
       }
@@ -245,18 +938,23 @@
   </head>
   <body>
     <header class="app-header">
-      <div class="brand">
-        <div class="brand-mark" aria-hidden="true">
-          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4Z"/><path d="m9 9 2 2 4-4"/></svg>
-        </div>
-        <div class="brand-copy"><h1>Bookmark Advisor</h1><p data-i18n="app_tagline">A little order for your everyday browsing.</p></div>
-        <span class="brand-tag" aria-hidden="true">AI</span>
-      </div>
       <nav class="tabs" role="tablist" aria-label="Bookmark Advisor sections" data-i18n-aria-label="label_sections">
-        <button id="organize-tab-btn" class="tab-button active" type="button" role="tab" aria-selected="true" aria-controls="organize-tab" tabindex="0" data-i18n="tab_organize">Organize</button>
-        <button id="ai-service-tab-btn" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="ai-service-tab" tabindex="-1" data-i18n="tab_ai_service">AI Service</button>
-        <button id="strategy-tab-btn" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="strategy-tab" tabindex="-1" data-i18n="tab_strategy">Strategy</button>
-        <button id="diagnostics-tab-btn" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="diagnostics-tab" tabindex="-1" data-i18n="tab_diagnostics">Diagnostics</button>
+        <button id="organize-tab-btn" class="tab-button active" type="button" role="tab" aria-selected="true" aria-controls="organize-tab" tabindex="0">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4-7 4V4a1 1 0 0 1 1-1z"/></svg>
+          <span data-i18n="tab_organize">Organize</span>
+        </button>
+        <button id="ai-service-tab-btn" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="ai-service-tab" tabindex="-1">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v3m0 12v3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1M3 12h3m12 0h3M5.6 18.4l2.1-2.1m8.6-8.6 2.1-2.1"/><circle cx="12" cy="12" r="3.5"/></svg>
+          <span data-i18n="tab_ai_service">AI Service</span>
+        </button>
+        <button id="strategy-tab-btn" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="strategy-tab" tabindex="-1">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="18" r="2" fill="currentColor"/></svg>
+          <span data-i18n="tab_strategy">Strategy</span>
+        </button>
+        <button id="diagnostics-tab-btn" class="tab-button" type="button" role="tab" aria-selected="false" aria-controls="diagnostics-tab" tabindex="-1">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span data-i18n="tab_diagnostics">Diagnostics</span>
+        </button>
       </nav>
     </header>
 
@@ -269,14 +967,18 @@
     <main>
       <section id="organize-tab" class="tab-panel" role="tabpanel" aria-labelledby="organize-tab-btn">
         <div class="panel">
-          <div class="section-heading"><span class="step" aria-hidden="true">01</span><h2 data-i18n="label_ai_planning">Generate organization plan</h2></div>
+          <div class="section-heading"><span class="step" aria-hidden="true">01</span><h1 data-i18n="label_ai_planning">Generate organization plan</h1></div>
           <p class="section-description" data-i18n="hint_planning">Choose a folder and tell AI what you have in mind.</p>
           <label for="focus-path" data-i18n="label_focus_folder">Scope</label>
           <select id="focus-path" aria-describedby="scope-hint"><option value="" data-i18n="opt_all_bookmarks">All bookmarks</option></select>
           <p id="scope-hint" class="hint" data-i18n="hint_scope">Start with one folder for an easier review.</p>
           <div class="field-label"><label for="user-instruction" data-i18n="label_user_instruction">Organization notes</label><span class="optional" data-i18n="label_optional">Optional</span></div>
           <textarea id="user-instruction" rows="2" data-i18n-placeholder="placeholder_instruction" placeholder="Describe how you want your bookmarks organized"></textarea>
-          <button id="generate-ai-btn" type="button" data-i18n="btn_generate">Generate AI Plan</button>
+          <label class="hint refresh-plan"><input type="checkbox" id="refresh-cache"><span data-i18n="refresh_cache">Skip the 15-minute cache for this run</span></label>
+          <button id="generate-ai-btn" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 1.9 4.6L18.5 9.5l-4.6 1.9L12 16l-1.9-4.6L5.5 9.5l4.6-1.9L12 3z"/><path d="m19 15 .9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9.9-2.1z"/></svg>
+            <span data-i18n="btn_generate">Generate AI Plan</span>
+          </button>
           <details class="import-plan">
             <summary data-i18n="label_import_plan">Already have a plan? Import it</summary>
             <label for="plan-file" class="hint" data-i18n="hint_import_plan">Choose a saved plan in JSON format.</label>
@@ -294,9 +996,11 @@
             <div class="stat"><strong id="warning-count">0</strong><span data-i18n="stat_warnings">Warnings</span></div>
             <div class="stat"><strong id="rejected-count">0</strong><span data-i18n="stat_rejected">Rejected</span></div>
           </div>
+          <p class="hint" id="cache-summary" hidden></p>
+          <input id="preview-filter" type="text" class="preview-filter" hidden data-i18n-placeholder="filter_placeholder" placeholder="Filter bookmarks, domains, or folders...">
           <div id="preview-list">
             <div class="empty-state">
-              <div class="empty-icon" aria-hidden="true"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h5M8 16h3"/></svg></div>
+              <div class="empty-icon" aria-hidden="true"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 8h8M8 12h5M8 16h3"/></svg></div>
               <p class="empty-title" data-i18n="empty_preview_title">Your plan starts here</p>
               <p class="hint" data-i18n="empty_preview_hint">Generate or import a plan, then review each suggestion before applying it.</p>
               <button class="text-button" type="button" data-open-tab="ai-service" data-i18n="btn_setup_ai">Set up AI service →</button>
@@ -306,8 +1010,14 @@
 
         <footer id="execution-bar" class="execution-bar" hidden>
           <div class="button-row">
-            <button id="revise-ai-btn" class="revise" type="button" disabled data-i18n="btn_revise">Revise Loaded Plan</button>
-            <button id="execute-btn" type="button" disabled data-i18n="btn_execute">Execute Reviewed Plan</button>
+            <button id="revise-ai-btn" class="revise" type="button" disabled>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+              <span data-i18n="btn_revise">Revise Loaded Plan</span>
+            </button>
+            <button id="execute-btn" type="button" disabled>
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+              <span data-i18n="btn_execute">Execute Reviewed Plan</span>
+            </button>
           </div>
           <div class="button-row utility-row">
             <button id="undo-btn" class="secondary" type="button" disabled data-i18n="btn_undo">Undo Last Execution</button>
@@ -319,13 +1029,13 @@
 
       <section id="ai-service-tab" class="tab-panel" role="tabpanel" aria-labelledby="ai-service-tab-btn" hidden>
         <div class="panel">
-          <h2 data-i18n="label_ai_service">AI service connection</h2>
+          <h1 data-i18n="label_ai_service">AI service connection</h1>
           <p class="section-description" data-i18n="hint_ai_service">Connect your provider to start planning.</p>
           <label for="api-base-url" data-i18n="label_api_url">API base URL</label>
           <input id="api-base-url" type="text" value="https://api.openai.com/v1" spellcheck="false" autocapitalize="off" aria-describedby="endpoint-preview">
           <p class="hint" id="endpoint-preview">Requests will use the configured provider base URL.</p>
           <label for="api-key" data-i18n="label_api_key">API key</label>
-          <input id="api-key" type="password" autocomplete="off" placeholder="sk-..., sk-or-..., provider key">
+          <input id="api-key" type="password" autocomplete="off" data-i18n-placeholder="placeholder_api_key" placeholder="sk-..., sk-or-..., provider key">
           <label for="model" data-i18n="label_model">Model</label>
           <input id="model" type="text" value="gpt-5.4-mini" spellcheck="false" autocapitalize="off" aria-describedby="model-hint">
           <p id="model-hint" class="hint" data-i18n="hint_model_speed">Use a fast model for quicker plans.</p>
@@ -334,11 +1044,11 @@
             <label for="api-style" data-i18n="label_endpoint_mode">Endpoint mode</label>
             <select id="api-style">
               <option value="auto" data-i18n="opt_auto_fallback">Auto fallback</option>
-              <option value="responses">Responses API</option>
-              <option value="chat_completions">Chat Completions</option>
-              <option value="completions">Completions</option>
-              <option value="anthropic">Anthropic Messages</option>
-              <option value="gemini">Gemini</option>
+              <option value="responses" data-i18n="opt_style_responses">Responses API</option>
+              <option value="chat_completions" data-i18n="opt_style_chat">Chat Completions</option>
+              <option value="completions" data-i18n="opt_style_completions">Completions</option>
+              <option value="anthropic" data-i18n="opt_style_anthropic">Anthropic Messages</option>
+              <option value="gemini" data-i18n="opt_style_gemini">Gemini</option>
             </select>
             <div class="wide-row">
               <div><label for="request-timeout" data-i18n="label_request_timeout">Request timeout (seconds)</label><input id="request-timeout" type="number" min="10" max="300" value="120"></div>
@@ -356,7 +1066,7 @@
 
       <section id="strategy-tab" class="tab-panel" role="tabpanel" aria-labelledby="strategy-tab-btn" hidden>
         <div class="panel">
-          <h2 data-i18n="label_strategy">Organization strategy</h2>
+          <h1 data-i18n="label_strategy">Organization strategy</h1>
           <p class="section-description" data-i18n="hint_strategy">Make the plan fit the way you browse. Changes save automatically.</p>
           <label for="pref-planning-style" data-i18n="label_planning_style">Planning style</label>
           <select id="pref-planning-style">
@@ -364,6 +1074,25 @@
             <option value="conservative" data-i18n="opt_style_conservative">Conservative</option>
             <option value="aggressive" data-i18n="opt_style_aggressive">Aggressive</option>
           </select>
+          <label for="pref-folder-depth" data-i18n="label_folder_depth">Folder depth</label>
+          <select id="pref-folder-depth" aria-describedby="depth-hint">
+            <option value="flat" data-i18n="opt_depth_flat">Flat (1–2 levels) — prefer broad folders, merge sparse ones</option>
+            <option value="balanced" data-i18n="opt_depth_balanced">Balanced (2–3 levels) — require multiple bookmarks for new subfolders</option>
+            <option value="deep" data-i18n="opt_depth_deep">Deep (3+ levels) — allow fine-grained nested categories</option>
+          </select>
+          <p class="hint" id="depth-hint" data-i18n="hint_folder_depth">Controls how deep new subfolders can go and prevents single-bookmark folders.</p>
+          <label for="pref-auto-dedup" data-i18n="label_auto_dedup">Local duplicate detection</label>
+          <select id="pref-auto-dedup" aria-describedby="dedup-hint">
+            <option value="no" data-i18n="opt_dedup_no">AI only — let AI suggest duplicates</option>
+            <option value="yes" data-i18n="opt_dedup_yes">Auto scan — detect exact duplicate URLs locally (0 tokens)</option>
+          </select>
+          <p class="hint" id="dedup-hint" data-i18n="hint_auto_dedup">Detects exact duplicate URLs across batches locally and moves extras to _Quarantine.</p>
+          <label for="pref-classification-history" data-i18n="label_history">Classification history</label>
+          <select id="pref-classification-history" aria-describedby="history-hint">
+            <option value="yes" data-i18n="opt_history_yes">Use recent examples</option>
+            <option value="no" data-i18n="opt_history_no">Off</option>
+          </select>
+          <p class="hint" id="history-hint" data-i18n="hint_history">Each request can include up to 6 past moves in scope. Examples use short titles, domains and folders, with priority for your edits.</p>
           <label for="pref-protect-root" data-i18n="label_protect_root">Root loose bookmark protection</label>
           <select id="pref-protect-root">
             <option value="yes" data-i18n="opt_protect_yes">Protected — do not auto-move root loose bookmarks</option>
@@ -382,11 +1111,14 @@
 
       <section id="diagnostics-tab" class="tab-panel" role="tabpanel" aria-labelledby="diagnostics-tab-btn" hidden>
         <div class="panel">
-          <h2 data-i18n="label_diagnostics">Diagnostics</h2>
+          <h1 data-i18n="label_diagnostics">Diagnostics</h1>
           <p class="section-description" data-i18n="hint_diagnostics">Choose your language or export a bookmark backup.</p>
           <label for="pref-lang" data-i18n="label_language">Language</label>
           <select id="pref-lang"><option value="zh">中文</option><option value="en">English</option></select>
-          <button id="export-snapshot-btn" class="secondary" type="button" data-i18n="btn_export">Export Snapshot</button>
+          <button id="export-snapshot-btn" class="secondary" type="button">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg>
+            <span data-i18n="btn_export">Export Snapshot</span>
+          </button>
           <p class="hint" data-i18n="key_security_note">Stored keys are obfuscated using the extension ID, not strong encryption.</p>
         </div>
       </section>
@@ -398,14 +1130,14 @@
     <script src="shared/path_utils.js"></script>
     <script src="shared/storage.js"></script>
     <script src="action_constants.js"></script>
-  <script src="storage_helpers.js"></script>
-  <script src="plan_lint.js"></script>
-  <script src="popup/runtime_client.js"></script>
-  <script src="popup/job_state.js"></script>
-  <script src="popup/secrets.js"></script>
-  <script src="popup/settings_store.js"></script>
-  <script src="popup/i18n.js"></script>
-  <script src="popup/plan_view.js"></script>
-  <script src="popup.js"></script>
+    <script src="storage_helpers.js"></script>
+    <script src="plan_lint.js"></script>
+    <script src="popup/runtime_client.js"></script>
+    <script src="popup/job_state.js"></script>
+    <script src="popup/secrets.js"></script>
+    <script src="popup/settings_store.js"></script>
+    <script src="popup/i18n.js"></script>
+    <script src="popup/plan_view.js"></script>
+    <script src="popup.js"></script>
   </body>
 </html>

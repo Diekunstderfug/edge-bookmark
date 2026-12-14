@@ -30,6 +30,16 @@
     const storageKeys = protocol.STORAGE_KEYS;
     const statuses = protocol.JOB_STATUSES;
 
+    // 只在对外入口排队，保证整次读改写有序。内部 save 不得再排队等待自己。
+    let pendingWrite = Promise.resolve();
+    function serialized(operation) {
+      return (...args) => {
+        const result = pendingWrite.then(() => operation(...args));
+        pendingWrite = result.catch(() => {});
+        return result;
+      };
+    }
+
     function nowMs() {
       if (typeof clock === "function") return Number(clock());
       if (clock && typeof clock.now === "function") return Number(clock.now());
@@ -81,6 +91,12 @@
       });
     }
 
+    async function heartbeat(job, runId) {
+      const state = await currentRunningJob(job);
+      if (!state.canTransition || state.current.owner_run_id !== runId) return state.current;
+      return save({ ...state.current, updated_at: nowTimestamp() });
+    }
+
     async function progress(job, message) {
       const state = await currentRunningJob(job);
       if (!state.canTransition) return state.current;
@@ -92,10 +108,12 @@
         updated_at: new Date(updatedAt).toISOString(),
       };
       const storedJob = toStoredJob(updated);
-      await Promise.all([
+      const writes = await Promise.allSettled([
         storage.set(storageKeys.ACTIVE_JOB, storedJob),
         storage.set(storageKeys.PROGRESS, { message, updated_at: updatedAt }),
       ]);
+      const failed = writes.find((write) => write.status === "rejected");
+      if (failed) throw failed.reason;
       return storedJob;
     }
 
@@ -202,17 +220,18 @@
     return Object.freeze({
       ACTIVE_JOB_STALE_MS,
       STARTUP_JOB_STALE_MS,
-      fail,
+      fail: serialized(fail),
       get,
       hasValidRunningTimestamp,
+      heartbeat: serialized(heartbeat),
       isFreshRunning,
       isStaleRunning,
       isStartupStaleRunning,
-      progress,
+      progress: serialized(progress),
       rehydrate,
-      save,
-      setStage,
-      succeed,
+      save: serialized(save),
+      setStage: serialized(setStage),
+      succeed: serialized(succeed),
       summarizeResult,
     });
   }

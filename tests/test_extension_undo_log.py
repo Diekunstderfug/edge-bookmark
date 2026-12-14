@@ -23,6 +23,9 @@ class ExtensionUndoLogTest(unittest.TestCase):
           const storage = {{
             async get(key) {{ return state.get(key); }},
             async set(key, value) {{ state.set(key, value); }},
+            async setMany(values) {{
+              for (const [key, value] of Object.entries(values)) state.set(key, structuredClone(value));
+            }},
           }};
           const calls = [];
           const bookmarkApi = {{
@@ -147,6 +150,38 @@ class ExtensionUndoLogTest(unittest.TestCase):
         self.assertFalse(result["containsOldest"])
         self.assertEqual(result["executionIds"], [f"exec-{index}" for index in range(1, 21)])
 
+    def test_large_log_keeps_history_and_undo_after_restart_and_quota_failure(self):
+        result = self._node_eval("""
+            const archive = BookmarkAdvisor.Protocol.STORAGE_KEYS.UNDO_ARCHIVE;
+            const old = Array.from({length:20},(_,i)=>({
+              execution_id:'exec-'+i, action_type:'move_bookmark', undo_id:'old-'+i,
+              before:{id:'old-'+i},undo_action:{type:'move',id:'old-'+i,parentId:'initial'},
+            }));
+            state.set(storageKey,old);
+            const record = (id) => undoLog.recordMovedNode('new', {action_type:'move_bookmark'},
+              {id,parentId:'before',url:'https://example.org/'+id});
+            const confirmed = new Map();
+            for (let i=0;i<300;i++) confirmed.set(await record(String(i)), {folderId:'dest',edited:i===0});
+            const write = storage.set;
+            storage.set = async () => {throw new Error('quota')};
+            try {await record('failed');} catch (_) {}
+            storage.set = write;
+            await record('last');
+            const tail = state.get(storageKey).length;
+            const restarted = BookmarkAdvisor.Background.UndoLog.create({storage,bookmarkApi,bookmarkTree});
+            await restarted.confirmClassifications(confirmed);
+            const hints = await restarted.recentClassifications({bookmarks:['0','299'].map(id=>({
+              id,folder_id:'dest',url:'https://example.org/'+id,
+            }))});
+            const report = await restarted.undoLastExecution();
+            console.log(JSON.stringify({tail,hints,count:report.count,first:calls[0][1],
+              last:calls.at(-1)[1],remaining:state.get(storageKey).length+state.get(archive).length}));
+        """)
+        self.assertLessEqual(result["tail"], 128)
+        self.assertEqual(result["hints"], [{"id": "0", "edited": True}, {"id": "299", "edited": False}])
+        self.assertEqual(result["count"], 301)
+        self.assertEqual([result["first"], result["last"], result["remaining"]], ["last", "0", 19])
+
     def test_undo_last_execution_replays_in_reverse_and_retains_older_batches(self) -> None:
         result = self._node_eval(
             """
@@ -221,6 +256,29 @@ class ExtensionUndoLogTest(unittest.TestCase):
         )
         self.assertFalse(result["failed"]["hasMore"])
         self.assertEqual(result["remaining"], [])
+
+    def test_reorder_folder_undo_restores_original_child_order(self) -> None:
+        result = self._node_eval(
+            """
+            await undoLog.recordReorderedFolder(
+              'exec-sort',
+              { action_id: 'post-sort', action_type: 'sort_folder' },
+              { id: 'folder-1', childIds: ['f-sub', 'b-z', 'b-a'] },
+            );
+            const report = await undoLog.undoLastExecution();
+            console.log(JSON.stringify({ report, calls }));
+            """
+        )
+        self.assertTrue(result["report"]["undone"])
+        self.assertEqual(result["report"]["count"], 1)
+        self.assertEqual(
+            result["calls"],
+            [
+                ["move", "f-sub", {"parentId": "folder-1", "index": 0}],
+                ["move", "b-z", {"parentId": "folder-1", "index": 1}],
+                ["move", "b-a", {"parentId": "folder-1", "index": 2}],
+            ],
+        )
 
 
 if __name__ == "__main__":

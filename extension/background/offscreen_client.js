@@ -13,6 +13,10 @@
   if (!root.AIEndpoint && typeof require === "function") {
     require("../shared/ai_endpoint.js");
   }
+  if (typeof require === "function") {
+    if (!root.AI?.Batching) require("../ai/batching.js");
+    if (!root.PathUtils) require("../shared/path_utils.js");
+  }
 
   const DEFAULT_ACTIVE_JOB_STALE_MS = 30 * 60 * 1000;
   const DEFAULT_MAX_RETRIES = 1;
@@ -148,7 +152,7 @@
         ? payload.options
         : (payload || {});
       const requestTimeoutMs = clampNumber(
-        nonNegativeInteger(llmOptions.requestTimeoutMs, defaultRequestTimeoutMs),
+        positiveInteger(llmOptions.requestTimeoutMs, defaultRequestTimeoutMs),
         1,
         maxRequestTimeoutMs,
       );
@@ -163,7 +167,16 @@
       const endpointAttempts = typeof aiEndpoint.requestAttemptCount === "function"
         ? Math.max(1, aiEndpoint.requestAttemptCount(llmOptions.apiStyle, llmOptions.apiBaseUrl))
         : 1;
-      const singlePathBudget = 2 * requestTimeoutMs * lintPasses * endpointAttempts + deadlineGraceMs;
+      let waves = 1;
+      if (mode === "generate" && llmOptions.snapshot?.bookmarks?.length) {
+        const { PART_SIZE, CONCURRENCY } = root.AI.Batching;
+        const bookmarks = llmOptions.snapshot.bookmarks;
+        const count = llmOptions.focusPath
+          ? bookmarks.reduce((n, b) => n + Number(root.PathUtils.pathWithinScope(b.folder_path, llmOptions.focusPath)), 0)
+          : bookmarks.length;
+        waves = Math.max(1, Math.ceil(count / (PART_SIZE * CONCURRENCY)));
+      }
+      const singlePathBudget = 2 * requestTimeoutMs * lintPasses * endpointAttempts * waves + deadlineGraceMs;
       const safetyMargin = Math.max(
         1,
         Math.min(staleSafetyMarginMs, activeJobStaleMs - 1),
@@ -176,7 +189,7 @@
     function run(job, mode, payload, runtimeOptions, legacyOnProgress) {
       const runtime = normalizeRuntimeOptions(runtimeOptions, legacyOnProgress);
       if (!supports()) {
-        return runDirectly(mode, payload, runtime.signal);
+        return runDirectly(mode, payload, runtime.signal, runtime.planCache);
       }
       if (!job || !job.id) {
         return Promise.reject(new Error("Offscreen LLM transport requires job.id."));
@@ -223,8 +236,18 @@
           return true;
         }
 
-        function onMessage(message) {
+        function onMessage(message, sender, sendResponse) {
           if (!message || message.jobId !== jobId) return;
+          if (message.type === messages.OFFSCREEN_PLAN_CACHE) {
+            if (sender?.url !== documentUrl || !runtime.planCache) return;
+            if (message.operation === "put") {
+              runtime.planCache.put(message.key, message.payload);
+              sendResponse({ ok: true });
+            } else if (message.operation === "get") {
+              sendResponse({ payload: runtime.planCache.get(message.key) });
+            }
+            return;
+          }
 
           if (message.type === messages.OFFSCREEN_PROGRESS) {
             void Promise.resolve()
@@ -290,7 +313,7 @@
       });
     }
 
-    function runDirectly(mode, payload, signal) {
+    function runDirectly(mode, payload, signal, planCache) {
       const restoreConsoleLog = suppressConsoleLogInNode(globalScope);
       if (!aiFacade) {
         restoreConsoleLog();
@@ -312,6 +335,7 @@
         }
         return Promise.resolve(aiFacade.generateReviewedPlan({
           ...(payload || {}),
+          planCache,
           signal,
         })).finally(restoreConsoleLog);
       } catch (error) {
@@ -402,6 +426,7 @@
     const signal = runtime.signal || (runtime.controller && runtime.controller.signal) || null;
     return {
       signal,
+      planCache: runtime.planCache,
       onProgress: typeof runtime.onProgress === "function"
         ? runtime.onProgress
         : function () {},

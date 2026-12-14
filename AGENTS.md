@@ -14,7 +14,7 @@ AI-first Microsoft Edge bookmark organizer. Hybrid Python CLI (snapshot export, 
 edge-bookmark/
 ├── src/bookmark_advisor/   # Python CLI package (setuptools, src-layout)
 ├── extension/              # Edge MV3 extension (vanilla JS, no build step)
-│   ├── ai/                 # AI planning modules (fast_rules, snapshot_model, batching, codecs, provider_client, plan_compiler)
+│   ├── ai/                 # AI planning modules (fast_rules, snapshot_model, batching, plan_cache, codecs, provider_client, plan_compiler)
 │   ├── background/         # Service-worker modules (bookmark api, tree, handlers, executor, policy, undo, snapshot, jobs, router)
 │   ├── popup/              # Popup modules (runtime_client, job_state, secrets, settings_store, i18n, plan_view)
 │   └── shared/             # Shared modules (message_protocol, plan_schema, ai_endpoint, path_utils, storage)
@@ -39,7 +39,7 @@ edge-bookmark/
 | URL utilities | `src/bookmark_advisor/utils.py` | normalize_url, extract_domain, tokenize, slugify |
 | Extension popup | `extension/popup.js` + `popup.html` + `extension/popup/` | UI entry; popup/ modules: runtime_client, job_state, secrets, settings_store, i18n, plan_view. Form persistence, AES-GCM key storage, per-action approve/revise |
 | Extension background | `extension/background/` | chrome.bookmarks API operations, plan execution, undo log, policy engine, quarantine, empty-folder cleanup; `service_worker.js` is the thin entry that importScripts everything |
-| Extension AI planner | `extension/ai_planner.js` + `extension/ai/` | Orchestrator + ai/ modules (fast_rules, snapshot_model, batching, prompt_codec, response_codec, provider_client, plan_compiler); HTTPS fetch against OpenAI-compatible APIs (SDK-free), pipe-delimited prompt encoding, cached part batching, delta-only revision |
+| Extension AI planner | `extension/ai_planner.js` + `extension/ai/` | Orchestrator + ai/ modules (fast_rules, snapshot_model, batching, plan_cache, prompt_codec, response_codec, provider_client, plan_compiler); HTTPS fetch against OpenAI-compatible APIs (SDK-free), pipe-delimited prompt encoding, cached part batching, delta-only revision |
 | Extension offscreen runtime | `extension/offscreen.js` + `offscreen.html` | Long-running LLM fetches outside the MV3 service worker lifecycle; sends keepalive pings to the service worker |
 | Background job lifecycle | `extension/background/job_lifecycle.js` | Alarm watchdog, stale detection, cooperative/hard cancel, startup cleanup, offscreen recovery, execution checkpoints (with job_store/job_handlers/offscreen_client/message_router) |
 | Shared helpers | `extension/shared/` | Storage constants, chrome.storage wrappers, `pathWithinScope`, message protocol, plan schema, AI endpoints; `storage_helpers.js`/`action_constants.js` are legacy facades over these |
@@ -139,6 +139,9 @@ python3 -m json.tool data/plans/reviewed_plan.json
 - Empty folders can be removed through `delete_empty_folder`; execution re-checks emptiness and undo recreates the empty folder path
 - Agreed `keep_for_review` actions can execute as no-op report entries so review-only decisions can be tracked
 - Focus-path policy engine blocks out-of-scope actions at execution time
+- Folder depth strategy (`flat` / `balanced` / `deep`) guides LLM prompts and enforces `PlanCompiler` depth/density guardrails; cross-batch folder variants are normalized and optional `autoDedup` detects exact duplicate URLs locally
+- Post-organization sorting runs deterministically in `PlanExecutor` using `Intl.Collator` (subfolders first) and records reversible `REORDER_FOLDER` undo entries
+- Full Chinese/English localization covers UI controls, endpoint previews, runtime job progress, guardrail suffixes, and LLM output language
 - Max retries (default 1, range 0-3) controls LLM lint-failure retry count
 - Background jobs use offscreen keepalive pings plus a `chrome.alarms` watchdog; stale threshold is 30 minutes, startup stale threshold is 60 seconds
 - Cooperative cancellation sets `cancellation_requested_at`; hard cancel uses `AbortController` to immediately interrupt the job

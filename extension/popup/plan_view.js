@@ -109,6 +109,23 @@
       return labels[type] ? t(labels[type]) : type;
     }
 
+    function revisionKey(action) {
+      const id = action.bookmark_locator?.id || action.bookmark_id ||
+        action.folder_locator?.id || action.folder_id;
+      if (id) return `${action.action_type} node_id=${id}`;
+      return action.action_id || `${action.action_type}-${action.target_path || actionTitle(action)}`;
+    }
+
+    function canChangeDestination(action) {
+      const details = action.details || {};
+      const needsDestination = action.status === "blocked" && details.guardrail === "compiled-activation" &&
+        ["below-threshold", "unconfirmed-destination"].includes(details.finalize_reason);
+      return action.action_type === "move_bookmark" && (isExecutableAction(action) || needsDestination) &&
+        Boolean(action.from_path && action.to_path) &&
+        !details.rule_override && !details.evidence?.rule_override &&
+        (!details.guardrail || details.guardrail === "compiled-activation");
+    }
+
     function confidenceClass(value) {
       if (value >= 0.85) return "high";
       if (value >= 0.5) return "medium";
@@ -126,10 +143,12 @@
       actionReviewAgreed,
       actionTitle,
       actionTypeLabel,
+      canChangeDestination,
       categoryKeyForAction,
       confidenceClass,
       groupActionsByCategory,
       lastSegment,
+      revisionKey,
       shouldShowQuickAgreeAction,
       sortCategories,
     });

@@ -253,7 +253,7 @@ class ExtensionPlanCompilerTest(unittest.TestCase):
                 const draft = compiler.compileActivationPlan({ summary: { overview: 'Test plan' }, activations: [
                   { op: 'move_bookmark', node_id: 'b1', target: '/收藏夹栏/AI/Tools', confidence: 0.4, reason: 'Low confidence' },
                   { op: 'create_folder', target: '/收藏夹栏/AI/New', confidence: 0.95, reason: 'High confidence' },
-                  { op: 'keep_for_review', node_id: 'b1', confidence: 1, reason: 'Review only' },
+                  { op: 'keep_for_review', node_id: 'b2', confidence: 1, reason: 'Review only' },
                 ] }, snapshot);
                 const plan = compiler.finalizeDraftPlan({
                   draft,
@@ -436,6 +436,136 @@ class ExtensionPlanCompilerTest(unittest.TestCase):
         self.assertEqual(deduped[0]["reason"], "first")
         self.assertEqual(deduped[0]["confidence"], 0.4)
         self.assertEqual(deduped[0]["status"], "blocked")
+
+    def test_folder_depth_guardrails_cross_batch_merge_and_local_dedup(self) -> None:
+        result = cast(
+            dict[str, object],
+            self._node_eval(
+                r"""
+                const compiler = makeCompiler();
+                const bigBookmarks = Array.from({ length: 6 }, (_, i) => ({
+                  id: `bm-${i + 1}`,
+                  title: `Bookmark ${i + 1}`,
+                  url: i === 5 ? 'https://dup.example/page' : `https://site${i}.example/p`,
+                  normalized_url: i === 5 ? 'https://dup.example/page' : `https://site${i}.example/p`,
+                  folder_path: '/收藏夹栏/AI',
+                  review_status: 'fast_reviewed',
+                }));
+                bigBookmarks[0].url = 'https://dup.example/page?utm_source=test';
+                bigBookmarks[0].normalized_url = 'https://dup.example/page';
+                bigBookmarks[0].folder_path = '/收藏夹栏/AI/Tools';
+                const bigSnapshot = { ...snapshot, bookmarks: bigBookmarks };
+
+                // 1. Flat depth blocks >1 level below focus_path (/收藏夹栏/AI -> depth 2, max 3)
+                const flatPlan = compiler.finalizeDraftPlan({
+                  draft: {
+                    summary: {},
+                    actions: [
+                      compiler.normalizeAction({
+                        action_type: 'create_folder', target_path: '/收藏夹栏/AI/Deep/Leaf',
+                        confidence: 0.95, reason: 'Too deep',
+                      }),
+                      compiler.normalizeAction({
+                        action_type: 'move_bookmark',
+                        bookmark_locator: { id: 'bm-2', folder_path: '/收藏夹栏/AI' },
+                        from_path: '/收藏夹栏/AI', to_path: '/收藏夹栏/AI/Deep/Leaf',
+                        confidence: 0.95, reason: 'Move deep',
+                      }),
+                    ],
+                  },
+                  snapshot: bigSnapshot,
+                  model: 'test',
+                  autoApproveThreshold: 0.85,
+                  preferences: { folderDepth: 'flat' },
+                });
+
+                // 2. Balanced density blocks 1-bookmark new subfolder, approves 2-bookmark subfolder
+                const balancedSparse = compiler.finalizeDraftPlan({
+                  draft: {
+                    summary: {},
+                    actions: [
+                      compiler.normalizeAction({
+                        action_type: 'create_folder', target_path: '/收藏夹栏/AI/Lone',
+                        confidence: 0.95, reason: 'Single item',
+                      }),
+                      compiler.normalizeAction({
+                        action_type: 'move_bookmark',
+                        bookmark_locator: { id: 'bm-2', folder_path: '/收藏夹栏/AI' },
+                        from_path: '/收藏夹栏/AI', to_path: '/收藏夹栏/AI/Lone',
+                        confidence: 0.95, reason: 'Move lone',
+                      }),
+                    ],
+                  },
+                  snapshot: bigSnapshot,
+                  model: 'test',
+                  autoApproveThreshold: 0.85,
+                  preferences: { folderDepth: 'balanced' },
+                });
+
+                // 3. Cross-batch folder variant merge + local dedup
+                const mergedAndDedup = compiler.finalizeDraftPlan({
+                  draft: {
+                    summary: {},
+                    actions: [
+                      compiler.normalizeAction({
+                        action_type: 'create_folder', target_path: '/收藏夹栏/AI/Dev Tools',
+                        confidence: 0.95, reason: 'Part 1',
+                      }),
+                      compiler.normalizeAction({
+                        action_type: 'create_folder', target_path: '/收藏夹栏/AI/dev-tools',
+                        confidence: 0.90, reason: 'Part 2',
+                      }),
+                      compiler.normalizeAction({
+                        action_type: 'move_bookmark',
+                        bookmark_locator: { id: 'bm-2', folder_path: '/收藏夹栏/AI' },
+                        from_path: '/收藏夹栏/AI', to_path: '/收藏夹栏/AI/Dev Tools',
+                        confidence: 0.95, reason: 'M1',
+                      }),
+                      compiler.normalizeAction({
+                        action_type: 'move_bookmark',
+                        bookmark_locator: { id: 'bm-3', folder_path: '/收藏夹栏/AI' },
+                        from_path: '/收藏夹栏/AI', to_path: '/收藏夹栏/AI/dev-tools',
+                        confidence: 0.95, reason: 'M2',
+                      }),
+                    ],
+                  },
+                  snapshot: bigSnapshot,
+                  model: 'test',
+                  autoApproveThreshold: 0.85,
+                  preferences: { folderDepth: 'balanced', autoDedup: 'yes' },
+                });
+
+                console.log(JSON.stringify({
+                  flat: flatPlan.actions.map(a => [a.action_type, a.status, a.details.finalize_reason]),
+                  sparse: balancedSparse.actions.map(a => [a.action_type, a.status, a.details.finalize_reason]),
+                  merged: mergedAndDedup.actions.map(a => [a.action_type, a.status, a.target_path || a.to_path || a.bookmark_locator.id]),
+                }));
+                """
+            ),
+        )
+        self.assertEqual(
+            result["flat"],
+            [
+                ["create_folder", "blocked", "depth-limit-exceeded"],
+                ["move_bookmark", "blocked", "unconfirmed-destination"],
+            ],
+        )
+        self.assertEqual(
+            result["sparse"],
+            [
+                ["create_folder", "blocked", "sparse-new-folder"],
+                ["move_bookmark", "blocked", "unconfirmed-destination"],
+            ],
+        )
+        self.assertEqual(
+            result["merged"],
+            [
+                ["create_folder", "approved", "/收藏夹栏/AI/Dev Tools"],
+                ["move_bookmark", "approved", "/收藏夹栏/AI/Dev Tools"],
+                ["move_bookmark", "approved", "/收藏夹栏/AI/Dev Tools"],
+                ["remove_duplicate", "approved", "bm-6"],
+            ],
+        )
 
 
 if __name__ == "__main__":

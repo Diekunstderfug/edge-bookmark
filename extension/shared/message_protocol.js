@@ -19,6 +19,7 @@
     OFFSCREEN_READY: "offscreen-ready",
     OFFSCREEN_KEEPALIVE: "offscreen-keepalive",
     OFFSCREEN_PROGRESS: "offscreen-progress",
+    OFFSCREEN_PLAN_CACHE: "offscreen-plan-cache",
     OFFSCREEN_RESULT: "offscreen-result",
     OFFSCREEN_ERROR: "offscreen-error",
   });
@@ -46,6 +47,8 @@
     LAST_REPORT: "bookmarkAdvisorLastReport",
     ACTIVE_JOB: "bookmarkAdvisorActiveJob",
     UNDO_LOG: "bookmarkAdvisorUndoLog",
+    UNDO_ARCHIVE: "bookmarkAdvisorUndoArchive",
+    PLAN_CACHE: "bookmarkAdvisorPlanCache",
     OFFSCREEN_RESULT: "bookmarkAdvisorOffscreenResult",
     EXECUTION_CHECKPOINT: "bookmarkAdvisorExecCheckpoint",
     PROGRESS: "bookmarkAdvisorProgress",

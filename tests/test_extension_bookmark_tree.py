@@ -111,6 +111,35 @@ class ExtensionBookmarkTreeTest(unittest.TestCase):
         self.assertIn("did not match", result["mismatch"])
         self.assertEqual(result["fallback"], "20")
 
+    def test_stale_locator_search_requires_a_unique_live_match(self) -> None:
+        result = self._node_eval(
+            """
+            const page = {id:'b', title:'Docs', url:'https://docs.example', parentId:'inbox'};
+            const locator = {id:'old', title:page.title, url:page.url, folder_path:'/Inbox'};
+            let matches = [page, {...page,id:'another'}];
+            const api = {
+              get: async id=>id==='old'?[]:[{...page,parentId:'other'}],
+              search: async ()=>matches,
+            };
+            const tree = BookmarkAdvisor.Background.BookmarkTree.create({api,normalizeUrl:url=>url});
+            const resolve = async () => {
+              try {
+                return await tree.resolveBookmarkId({bookmark_locator:locator},
+                  new Map([['inbox','/Inbox'],['other','/Other']]));
+              } catch(error) {return error.message;}
+            };
+            const ambiguous = await resolve();
+            matches = [page];
+            const moved = await resolve();
+            matches = [{...page,url:'https://wrong.example'}];
+            const wrongUrl = await resolve();
+            console.log(JSON.stringify({ambiguous,moved,wrongUrl}));
+            """
+        )
+        self.assertIn("Multiple bookmarks", result["ambiguous"])
+        self.assertIn("metadata changed", result["moved"])
+        self.assertEqual(result["wrongUrl"], "")
+
     def test_ensure_folder_path_creates_only_missing_segments_and_updates_indexes(self) -> None:
         result = self._node_eval(
             """

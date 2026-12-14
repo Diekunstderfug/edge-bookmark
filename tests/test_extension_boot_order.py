@@ -42,6 +42,16 @@ def _service_worker_imports() -> list[str]:
 
 
 class ExtensionBootOrderTest(unittest.TestCase):
+    def test_popup_width_is_independent_of_the_initial_toolbar_viewport(self) -> None:
+        # The toolbar measures the popup while its viewport is still narrow.
+        # A viewport-unit cap on either container can lock it to that width.
+        html = (EXTENSION / "popup.html").read_text(encoding="utf-8")
+        rules = dict(re.findall(r"(?m)^\s*(body|:root)\s*\{([^{}]*)\}", html.split("@media")[0]))
+        self.assertRegex(rules[":root"], r"(?m)^\s*width:\s*460px;")
+        self.assertRegex(rules[":root"], r"max-width:\s*100%;")
+        for container in (":root", "body"):
+            self.assertNotRegex(rules[container], r"width\s*:[^;]*\dvw\b")
+
     foundation = [
         "shared/message_protocol.js",
         "shared/plan_schema.js",
@@ -55,6 +65,7 @@ class ExtensionBootOrderTest(unittest.TestCase):
         "ai/fast_rules.js",
         "ai/snapshot_model.js",
         "ai/batching.js",
+        "ai/plan_cache.js",
         "ai/prompt_codec.js",
         "ai/response_codec.js",
         "ai/provider_client.js",

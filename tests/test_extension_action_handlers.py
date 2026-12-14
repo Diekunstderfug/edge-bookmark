@@ -69,8 +69,8 @@ class ExtensionActionHandlersTest(unittest.TestCase):
               expectedFolderPath: (action) => action.from_path || '',
               nodeParentPath: async (parentId) => parentId === 'work' ? '/收藏夹栏/Work' : '',
               removeFolderPathIndexPrefix: (_pathToId, prefix) => events.push(`index-remove:${prefix}`),
-              resolveBookmarkId: async (action) => action.bookmark_locator.id,
-              resolveFolderId: async (action) => action.folder_locator.id,
+              resolveBookmarkNode: async (action) => (await bookmarkApi.get(action.bookmark_locator.id))[0],
+              resolveFolderNode: async (action) => (await bookmarkApi.get(action.folder_locator.id))[0],
               updateFolderPathIndexPrefix: (_pathToId, oldPath, newPath) => events.push(`index-rename:${oldPath}:${newPath}`),
             };
             const executionPolicy = {
@@ -140,6 +140,44 @@ class ExtensionActionHandlersTest(unittest.TestCase):
         )
         self.assertIn("index-remove:/收藏夹栏/Work/Empty", events)
 
+    def test_unchanged_folder_actions_and_quarantine_do_not_write(self) -> None:
+        result = self._node_eval(
+            """
+            require('./extension/background/bookmark_tree.js');
+            const bg = BookmarkAdvisor.Background;
+            const nodes = {
+              root:{id:'root',title:'Work',parentId:'0'},
+              code:{id:'code',title:'Code',parentId:'root'},
+              q:{id:'q',title:'_Quarantine',parentId:'root'},
+              b:{id:'b',title:'Page',url:'https://page.example/',parentId:'q'},
+            };
+            const reads=[];
+            const api={get:async id=>{reads.push(id);return [nodes[id]]}};
+            const bookmarkTree=bg.BookmarkTree.create({api,normalizeUrl:url=>url});
+            const handlers=bg.ActionHandlers.create({
+              bookmarkApi:api,bookmarkTree,undoLog:{},
+              executionPolicy:{
+                checkActionPolicy:()=>({allowed:true}),assertPathWithinFocus:()=>{},
+                knownQuarantinePath:()=>'/Work/_Quarantine',
+              },
+            });
+            const paths=new Map([['/Work','root'],['/Work/Code','code'],['/Work/_Quarantine','q']]);
+            const context={executionId:'exec',pathToId:paths,idToPath:new Map([...paths].map(([p,i])=>[i,p]))};
+            const folder_locator={id:'code',name:'Code',path:'/Work/Code'};
+            const actions=[
+              {action_type:'create_folder',target_path:'/Work/Code'},
+              {action_type:'rename_folder',folder_locator,to_name:'Code'},
+              {action_type:'move_folder',folder_locator,to_path:'/Work'},
+              {action_type:'remove_duplicate',bookmark_locator:{id:'b',folder_path:'/Work/_Quarantine'}},
+            ];
+            const unchanged=[];
+            for(const action of actions) unchanged.push((await handlers.apply(action,context)).unchanged);
+            console.log(JSON.stringify({reads,unchanged}));
+            """
+        )
+        self.assertEqual(result["unchanged"], [True] * 4)
+        self.assertEqual(result["reads"], ["code", "code", "b", "q", "root"])
+
     def test_actual_source_scope_is_checked_before_destination_or_mutation(self) -> None:
         result = self._node_eval(
             """
@@ -155,8 +193,8 @@ class ExtensionActionHandlersTest(unittest.TestCase):
               ensureFolderPath: async () => { ensureCalls += 1; return { id: 'destination', createdFolders: [] }; },
               expectedFolderPath: (action) => action.from_path || '',
               nodeParentPath: async () => '/收藏夹栏/Personal',
-              resolveBookmarkId: async (action) => action.bookmark_locator.id,
-              resolveFolderId: async (action) => action.folder_locator.id,
+              resolveBookmarkNode: async (action) => (await bookmarkApi.get(action.bookmark_locator.id))[0],
+              resolveFolderNode: async (action) => (await bookmarkApi.get(action.folder_locator.id))[0],
               updateFolderPathIndexPrefix: () => {},
             };
             const executionPolicy = {
@@ -216,7 +254,7 @@ class ExtensionActionHandlersTest(unittest.TestCase):
                 getChildren: async () => { events.push('getChildren'); return children; },
               };
               const bookmarkTree = {
-                resolveFolderId: async () => 'empty',
+                resolveFolderNode: async () => (await bookmarkApi.get('empty'))[0],
                 expectedFolderPath: () => '/收藏夹栏/Work/Empty',
                 nodeParentPath: async () => '/收藏夹栏/Work',
                 removeFolderPathIndexPrefix: () => events.push('index-remove'),
@@ -268,7 +306,7 @@ class ExtensionActionHandlersTest(unittest.TestCase):
               remove: async () => { removeCalls += 1; },
             };
             const bookmarkTree = {
-              resolveBookmarkId: async () => 'duplicate',
+              resolveBookmarkNode: async () => (await bookmarkApi.get('duplicate'))[0],
               nodeParentPath: async () => '/Favorites bar',
               ensureFolderPath: async (path) => {
                 ensuredPaths.push(path);

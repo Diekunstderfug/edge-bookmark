@@ -1095,44 +1095,51 @@ class ExtensionServiceWorkerStateTest(unittest.TestCase):
         self.assertEqual(result["activeJobStatus"], "succeeded")
         self.assertEqual(result["progressMessage"], "Execution report saved for popup restore.")
 
-    def test_background_job_ack_uses_async_storage_lock_before_executor(self):
+    def test_background_job_ack_waits_for_initial_storage_before_executor(self):
         script = f"""
         const path = require('path');
         const repoRoot = {json.dumps(str(_REPO_ROOT))};
         const serviceWorkerPath = {json.dumps(str(_SERVICE_WORKER))};
         let listener = null;
-        let storageSetCalled = false;
+        let completeFirstSave;
+        let executorStarted = false;
         global.importScripts = function (...files) {{
           for (const file of files) {{ require(path.join(repoRoot, 'extension', file)); }}
         }};
         global.chrome = {{
           runtime: {{ id: 'test-extension', lastError: null, getURL: (file) => `chrome-extension://test/${{file}}`, onMessage: {{ addListener: (callback) => {{ listener = callback; }} }} }},
           storage: {{ local: {{
-            set: (_value, _callback) => {{ storageSetCalled = true; }},
+            set: (_value, callback) => {{ completeFirstSave ??= callback; }},
             get: (_key, callback) => callback({{}}),
             remove: (_key, callback) => {{ if (callback) callback(); }}
           }} }},
           alarms: {{ create: () => {{}}, clear: () => {{}}, onAlarm: {{ addListener: () => {{}} }} }},
-          bookmarks: {{ getTree: () => {{ throw new Error('should not reach executor before ack'); }} }}
+          bookmarks: {{ getTree: () => {{ executorStarted = true; }} }}
         }};
         global.fetch = async () => {{ throw new Error('should not fetch before ack'); }};
         require(serviceWorkerPath);
         let response = null;
         const returnValue = listener({{ type: 'start-background-job', job_type: 'generate-ai-plan', payload: {{ options: {{}} }} }}, null, (value) => {{ response = value; }});
-        setTimeout(() => {{
+        setImmediate(async () => {{
+          const earlyResponse = !!response;
+          const earlyExecution = executorStarted;
+          completeFirstSave();
+          await new Promise(resolve => setImmediate(resolve));
           console.log(JSON.stringify({{
             returnedAsync: returnValue === true,
+            earlyResponse,
+            earlyExecution,
             hasResponse: !!response,
-            jobStatus: response && response.job && response.job.status,
-            storageSetCalled
+            jobStatus: response && response.job && response.job.status
           }}));
-        }}, 0);
+        }});
         """
         result = cast(dict[str, object], self._node_script(script))
         self.assertEqual(result["returnedAsync"], True)
+        self.assertEqual(result["earlyResponse"], False)
+        self.assertEqual(result["earlyExecution"], False)
         self.assertEqual(result["hasResponse"], True)
         self.assertEqual(result["jobStatus"], "running")
-        self.assertEqual(result["storageSetCalled"], True)
 
     def test_background_job_rejects_existing_running_job(self):
         script = f"""

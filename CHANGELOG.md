@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-12-15 — Morandi popup theme, folder depth strategy, full localization, and deterministic sorting
+
+- Refreshed the popup with a matte Morandi light/dark palette (no glow or gradients), compact segmented navigation, 3×2 bento summary metrics, per-category bulk actions (Agree all / Reject all / Restore all), bookmark domain badges, and quick search filtering.
+- Added a three-tier **Folder depth** strategy (`flat` / `balanced` / `deep`) enforced in both prompt directives and `PlanCompiler` depth/density guardrails, plus cross-batch folder variant normalization and optional local zero-token duplicate detection (`autoDedup`).
+- Made **Post-organization sort** execute deterministically after mutations using `Intl.Collator` (keeping subfolders first) with reversible `REORDER_FOLDER` undo support.
+- Completed Chinese/English localization across UI controls, endpoint previews, tooltips, runtime job progress, guardrail annotations, and LLM output language, with browser-language auto-detection on first launch.
+
+## 2026-12-13 — Faster planning and execution
+
+- Added a 15-minute session cache for validated batches, a one-time refresh option and a count of reused batches in the preview.
+- Reused working request formats across batches and added cancellable backoff for temporary failures. Failed batches stop pending requests.
+- Reused verified nodes within a single action, separated older undo entries from the active log and skipped writes for moves already completed.
+- Fixed background job startup, progress and completion races. Planning deadlines account for the number of in-scope batches.
+
+## 2026-12-13 — Classification history and folder corrections
+
+- Generation and revision can use up to six scoped examples of successful moves, prioritizing manual corrections. The **Strategy** tab controls whether requests include these hints. Undo removes the associated history.
+- Use **Change folder** to correct a suggested destination before execution. Notes on bookmarks with identical titles now refer to individual node IDs.
+- Conflicting suggestions and ambiguous destinations go to review. Revisions preserve rejected decisions and correctly replace moves with review items.
+- The popup loads details when a group is expanded and refreshes saved results when background jobs finish.
+
 ## 2026-11-04 — Clearer popup layout and accessible plan review
 
 - Refreshed the popup with a consistent green palette, light/dark themes, clearer form spacing, empty-state guidance, a collapsible plan import, and sticky execution controls.

@@ -73,7 +73,8 @@ from bookmark_advisor.rules import RulesConfig
 from bookmark_advisor.utils import atomic_write_json
 
 REVIEWABLE_STATUSES = {"proposed", "approved", "rejected", "edited", "blocked"}
-EXECUTABLE_ACTIONS = {"move_bookmark", "move_folder", "create_folder", "rename_folder", "remove_duplicate", "delete_empty_folder"}
+EXECUTABLE_ACTIONS = {"move_bookmark", "move_folder", "create_folder",
+                      "rename_folder", "remove_duplicate", "delete_empty_folder"}
 
 
 def plan_with_openai(
@@ -84,7 +85,8 @@ def plan_with_openai(
     api_style: str | None = None,
     base_url: str | None = None,
 ) -> SemanticPlan:
-    resolved_api_style = _resolve_api_style(api_style or os.getenv("OPENAI_API_STYLE", "auto"))
+    resolved_api_style = _resolve_api_style(
+        api_style or os.getenv("OPENAI_API_STYLE", "auto"))
     client = _build_openai_client(base_url=base_url)
     content_text, api_style_used, response_format_used = _request_semantic_plan(
         client=client,
@@ -98,7 +100,8 @@ def plan_with_openai(
     try:
         result = json.loads(content_text)
     except json.JSONDecodeError as exc:
-        raise AIPlannerError(f"failed to parse structured AI output: {exc}") from exc
+        raise AIPlannerError(
+            f"failed to parse structured AI output: {exc}") from exc
 
     actions = [
         _semantic_action_from_ai_payload(item)
@@ -144,7 +147,8 @@ def finalize_draft_plan(
                 replace(
                     action,
                     status="blocked",
-                    details={**action.details, "finalize_reason": "review_only"},
+                    details={**action.details,
+                             "finalize_reason": "review_only"},
                 )
             )
             continue
@@ -153,7 +157,8 @@ def finalize_draft_plan(
                 replace(
                     action,
                     status="approved",
-                    details={**action.details, "finalize_reason": "auto-approved"},
+                    details={**action.details,
+                             "finalize_reason": "auto-approved"},
                 )
             )
         else:
@@ -161,7 +166,8 @@ def finalize_draft_plan(
                 replace(
                     action,
                     status="blocked",
-                    details={**action.details, "finalize_reason": "below-threshold"},
+                    details={**action.details,
+                             "finalize_reason": "below-threshold"},
                 )
             )
 
@@ -214,7 +220,8 @@ def semantic_action_from_dict(payload: dict[str, Any]) -> SemanticAction:
             id=str(bookmark_locator_payload.get("id", "")),
             title=str(bookmark_locator_payload.get("title", "")),
             url=str(bookmark_locator_payload.get("url", "")),
-            normalized_url=str(bookmark_locator_payload.get("normalized_url", "")),
+            normalized_url=str(
+                bookmark_locator_payload.get("normalized_url", "")),
             folder_path=str(bookmark_locator_payload.get("folder_path", "")),
         ),
         folder_locator=FolderLocator(
@@ -233,9 +240,11 @@ def semantic_action_from_dict(payload: dict[str, Any]) -> SemanticAction:
 def _semantic_action_from_ai_payload(payload: dict[str, Any]) -> SemanticAction:
     action = semantic_action_from_dict(payload)
     if action.action_type not in SUPPORTED_AI_ACTIONS:
-        raise AIPlannerError(f"AI returned unsupported action_type: {action.action_type}")
+        raise AIPlannerError(
+            f"AI returned unsupported action_type: {action.action_type}")
     if action.status not in REVIEWABLE_STATUSES:
-        raise AIPlannerError(f"AI returned unsupported status: {action.status}")
+        raise AIPlannerError(
+            f"AI returned unsupported status: {action.status}")
     return action
 
 

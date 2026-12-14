@@ -167,7 +167,10 @@ class ExtensionPopupSettingsStoreTest(unittest.TestCase):
         default_preferences = {
             "protectRootLooseBookmarks": "yes",
             "sortOrder": "none",
+            "classificationHistory": "yes",
             "planningStyle": "balanced",
+            "folderDepth": "balanced",
+            "autoDedup": "no",
             "lang": "en",
         }
         self.assertEqual(result["defaults"]["llmSettings"], default_llm)
@@ -203,7 +206,10 @@ class ExtensionPopupSettingsStoreTest(unittest.TestCase):
         self.assertEqual(result["normalizedPreferences"], {
             "protectRootLooseBookmarks": "no",
             "sortOrder": "none",
+            "classificationHistory": "yes",
             "planningStyle": "aggressive",
+            "folderDepth": "balanced",
+            "autoDedup": "no",
             "lang": "en",
         })
         self.assertEqual(result["normalizedEmptyUrl"], "")
@@ -236,6 +242,9 @@ class ExtensionPopupSettingsStoreTest(unittest.TestCase):
               protectRootLooseBookmarks: 'no',
               sortOrder: 'alpha-desc',
               planningStyle: 'conservative',
+              classificationHistory: 'no',
+              folderDepth: 'flat',
+              autoDedup: 'yes',
               lang: 'zh',
             });
             console.log(JSON.stringify({
@@ -271,7 +280,10 @@ class ExtensionPopupSettingsStoreTest(unittest.TestCase):
         preferences = {
             "protectRootLooseBookmarks": "no",
             "sortOrder": "alpha-desc",
+            "classificationHistory": "no",
             "planningStyle": "conservative",
+            "folderDepth": "flat",
+            "autoDedup": "yes",
             "lang": "zh",
         }
         self.assertEqual(result["savedPreferences"], preferences)
@@ -325,7 +337,10 @@ class ExtensionPopupSettingsStoreTest(unittest.TestCase):
         self.assertEqual(result["preferences"], {
             "protectRootLooseBookmarks": "yes",
             "sortOrder": "alpha-asc",
+            "classificationHistory": "yes",
             "planningStyle": "balanced",
+            "folderDepth": "balanced",
+            "autoDedup": "no",
             "lang": "zh",
         })
 
@@ -425,6 +440,36 @@ class ExtensionPopupSettingsStoreTest(unittest.TestCase):
         self.assertEqual(result["nonSyncError"], "quota exceeded")
         self.assertFalse(result["emptyEnsure"])
         self.assertFalse(result["missingPermissionsCheck"])
+
+    def test_folder_depth_auto_dedup_and_browser_zh_default_language(self) -> None:
+        result = self._node_eval(
+            """
+            const zhStore = BookmarkAdvisor.Popup.SettingsStore.create({
+              chrome: {
+                ...chrome,
+                i18n: { getUILanguage: () => 'zh-CN' },
+              },
+              protocol,
+              aiEndpoint,
+            });
+            console.log(JSON.stringify({
+              zhDefaultLang: zhStore.DEFAULT_PREFERENCES.lang,
+              normalized: zhStore.normalizePreferences({
+                folderDepth: 'deep',
+                autoDedup: 'yes',
+              }),
+              fallback: zhStore.normalizePreferences({
+                folderDepth: 'invalid',
+                autoDedup: 'maybe',
+              }),
+            }));
+            """
+        )
+        self.assertEqual(result["zhDefaultLang"], "zh")
+        self.assertEqual(result["normalized"]["folderDepth"], "deep")
+        self.assertEqual(result["normalized"]["autoDedup"], "yes")
+        self.assertEqual(result["fallback"]["folderDepth"], "balanced")
+        self.assertEqual(result["fallback"]["autoDedup"], "no")
 
 
 if __name__ == "__main__":

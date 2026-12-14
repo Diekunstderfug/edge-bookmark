@@ -217,6 +217,35 @@ class ExtensionJobStoreTest(unittest.TestCase):
         self.assertEqual(failed["cancellation_requested_at"], "2026-07-10T08:00:00.000Z")
         self.assertEqual(result["afterLateFailure"], failed)
 
+    def test_concurrent_progress_cannot_restore_running_after_completion(self) -> None:
+        result = self._node_eval(
+            """
+            const job = {id:'j', status:'running'};
+            await jobStore.save(job);
+            const get = storage.get;
+            let release, waiting = false;
+            const gate = new Promise(resolve => { release = resolve; });
+            storage.get = async key => {
+              const current = await get(key);
+              if (!waiting) { waiting = true; await gate; }
+              return current;
+            };
+            const progress = jobStore.progress(job, 'Reading...');
+            await new Promise(resolve => setImmediate(resolve));
+            if (!waiting) throw new Error("Progress did not begin reading the active job.");
+            const stage = jobStore.setStage(job, 'save');
+            const finish = jobStore.succeed(job, { reviewed_plan: { actions: [] } }, 'done');
+            await new Promise(resolve => setImmediate(resolve));
+            release();
+            await Promise.all([progress, stage, finish]);
+            console.log(JSON.stringify(await jobStore.get()));
+            """
+        )
+        self.assertEqual(result["status"], "succeeded")
+        self.assertEqual(result["stage"], "save")
+        self.assertEqual(result["progress"], "done")
+        self.assertEqual(result["result_summary"], {"type": "plan", "action_count": 0})
+
     def test_staleness_uses_updated_at_then_started_at_and_matches_existing_thresholds(self) -> None:
         result = self._node_eval(
             """
