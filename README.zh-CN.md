@@ -167,3 +167,7 @@ data/               ← 运行时产物：快照、方案、作业（已 gitigno
 ## 更新日志
 
 参见 [CHANGELOG.md](CHANGELOG.md)。
+
+## 许可证
+
+本项目采用 [MIT + NO CLAUDE（MITNC-1.0）](LICENSE)，授权范围排除 Anthropic 及第 2 条列明的其他主体。

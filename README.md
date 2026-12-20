@@ -167,3 +167,7 @@ data/               ← Runtime artifacts: snapshots, plans, jobs (gitignored)
 ## Changelog
 
 See [CHANGELOG.md](CHANGELOG.md).
+
+## License
+
+[MIT + NO CLAUDE (MITNC-1.0)](LICENSE) excludes Anthropic and the other parties defined in Section 2.
